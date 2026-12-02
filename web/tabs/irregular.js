@@ -11,6 +11,7 @@
     display: {
       path: '/display_requests/request', key: 'display',
       label: '진열 요청', short: '진열요청', okMsg: '진열보충 리스트에 추가했습니다',
+      placeholder: '예: 40개 부족 (디스플레이 요청은 빈칸)',
     },
   };
   const EMPTY_TEXT = '이 날짜에 저장된 이형 리스트가 없습니다. MOPS 물류관리에서 엑셀로 출력하면 자동으로 저장됩니다.';
@@ -162,7 +163,7 @@
 .tab-irregular .irr-note{ display:flex; margin-top:8px; flex-wrap:wrap; align-items:center; gap:8px; padding-top:8px; border-top:1px dashed #e2e8f0; }
 .tab-irregular .irr-note[hidden]{ display:none; }
 .tab-irregular .irr-note label{ flex:1 0 100%; font-size:12px; font-weight:600; color:#475569; }
-.tab-irregular .irr-note input{ flex:1 1 160px; min-width:0; height:40px; padding:0 10px; border:1px solid #cbd5e1; border-radius:10px; background:#fff; color:#0f172a; font:inherit; font-size:16px; }
+.tab-irregular .irr-note input{ flex:1 1 100%; min-width:0; height:40px; padding:0 10px; border:1px solid #cbd5e1; border-radius:10px; background:#fff; color:#0f172a; font:inherit; font-size:16px; }
 .tab-irregular .irr-note input:focus{ outline:none; border-color:#38bdf8; box-shadow:0 0 0 3px rgba(56,189,248,.25); }
 .tab-irregular .irr-error{ text-align:center; }
 `;
@@ -211,7 +212,7 @@
     const r = REQUESTS[note.kind];
     return `
       <label>${r.label} 메모 (선택)</label>
-      <input type="text" data-role="note" maxlength="200" autocomplete="off" placeholder="예: 박스 파손, 수량 부족" value="${esc(note.text || '')}" />
+      <input type="text" data-role="note" maxlength="200" autocomplete="off" placeholder="${esc(r.placeholder || '')}" value="${esc(note.text || '')}" />
       <button type="button" class="btn-primary" data-act="note-submit">요청 보내기</button>
       <button type="button" class="btn-ghost" data-act="note-cancel">취소</button>`;
   }

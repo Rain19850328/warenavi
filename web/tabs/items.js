@@ -25,7 +25,7 @@
       label: '진열 요청',
       title: '진열 요청',
       help: '진열랙 재고가 부족하거나 비었을 때 요청합니다.',
-      placeholder: '예: 진열랙 비어 있음 (선택)',
+      placeholder: '예: 40개 부족 (디스플레이 요청은 빈칸)',
       okToast: '진열보충 리스트에 추가했습니다',
     },
   };
@@ -1118,7 +1118,7 @@ body:has(#view-items:not([hidden]) .ti-edit-btns) .toast-host{ bottom: calc(var(
       return;
     }
     if (target.id === 'tiRackCode') {   // 직접 입력했거나 사진으로 읽은 렉 코드
-      if (ev.isComposing) return;       // 한글 조합 중에는 값을 덮어쓰지 않는다(조합이 끝나면 onCompositionEnd가 정리)
+      if (ev.isComposing && !UI.rackCode.isFull(target.value)) return;   // 조합 중에는 덜 친 값을 덮어쓰지 않는다. 끝까지 친 값은 바로 정리(나머지는 조합이 끝나면 onCompositionEnd가 정리)
       const form = target.closest('form');
       if (form) { UI.rackCode.apply(form, target.value); syncRackForm(form); }
       return;

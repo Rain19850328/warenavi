@@ -787,7 +787,7 @@
 
   function onInput(ev) {
     if (ev.target.classList && ev.target.classList.contains('sc-rack-code-input')) {   // 직접 입력했거나 사진으로 읽은 렉 코드
-      if (ev.isComposing) return;       // 한글 조합 중에는 값을 덮어쓰지 않는다(조합이 끝나면 onCompositionEnd가 정리)
+      if (ev.isComposing && !UI.rackCode.isFull(ev.target.value)) return;   // 조합 중에는 덜 친 값을 덮어쓰지 않는다. 끝까지 친 값은 바로 정리(나머지는 조합이 끝나면 onCompositionEnd가 정리)
       const form = ev.target.closest('form');
       if (form) { UI.rackCode.apply(form, ev.target.value); syncRackForm(form); }
       return;

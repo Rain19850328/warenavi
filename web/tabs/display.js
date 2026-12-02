@@ -60,6 +60,17 @@
   margin-top: 6px; padding: 6px 8px; border-radius: 8px;
   background: #f1f5f9; font-size: 13px; line-height: 1.4; color: #334155; word-break: break-word;
 }
+.tab-display .dp-reqs{
+  margin-top: 6px; padding: 6px 8px; border-radius: 8px; min-width: 0;
+  background: #f1f5f9; font-size: 13px; line-height: 1.4; color: #334155; overflow-wrap: anywhere;
+}
+.tab-display .dp-reqs__title{ font-size: 12px; font-weight: 700; color: #64748b; }
+.tab-display .dp-reqs ul{ margin: 0; padding: 0; list-style: none; }
+.tab-display .dp-reqs li{ min-width: 0; padding: 4px 0; }
+.tab-display .dp-reqs li + li{ border-top: 1px solid #e2e8f0; }
+.tab-display .dp-reqs li:last-child{ padding-bottom: 0; }
+.tab-display .dp-reqs__who{ margin-right: 4px; font-size: 12px; color: #64748b; }
+.tab-display .dp-reqs__note{ font-weight: 600; color: #0f172a; }
 .tab-display .dp-side-sub{ font-size: 11px; color: #64748b; }
 .tab-display .wl-actions .dp-act-main{ flex: 1 1 120px; min-height: 40px; font-size: 15px; }
 .tab-display .dp-state{ display: grid; justify-items: center; gap: 4px; padding-bottom: 20px; }
@@ -204,6 +215,19 @@
     return `<button type="button" class="${urgent ? 'btn-danger' : 'btn-ghost btn-sm'}" data-act="stockreq">재고실사 요청</button>`;
   }
 
+  // 이 카드에 쌓인 진열 요청을 한 줄씩(서버가 최신순으로 준다). 서버가 아직 안 주면 '' → 예전 두 줄을 쓴다.
+  function requestsHtml(r) {
+    const list = Array.isArray(r.requests) ? r.requests.filter(x => x && typeof x === 'object') : [];
+    if (!list.length) return '';
+    const lines = list.map((x, i) => {
+      const who = [UI.fmtDateTime(x.at), String(x.name ?? '').trim()].filter(Boolean).join(' · ');
+      const note = String(x.note ?? '').trim() || '진열 요청';
+      return `<li>${i === 0 && list.length > 1 ? `${UI.chip('최신', 'info')} ` : ''}${
+        who ? `<span class="dp-reqs__who">${esc(who)}</span> ` : ''}<span class="dp-reqs__note">${esc(note)}</span></li>`;
+    }).join('');
+    return `<div class="dp-reqs"><div class="dp-reqs__title">요청 ${esc(UI.num(list.length))}건</div><ul>${lines}</ul></div>`;
+  }
+
   function rowHtml(r) {
     const id = String(r.id);
     const done = r.status === 'done';
@@ -280,8 +304,8 @@
           ${stockInfo}
           ${racks}
           ${taken}
-          ${r.request_note ? `<div class="dp-note">요청 메모: ${esc(r.request_note)}</div>` : ''}
-          ${who ? `<div class="wl-meta">요청: ${esc(who)}</div>` : ''}
+          ${requestsHtml(r) || `${r.request_note ? `<div class="dp-note">요청 메모: ${esc(r.request_note)}</div>` : ''}
+          ${who ? `<div class="wl-meta">요청: ${esc(who)}</div>` : ''}`}
         </div>
         <div class="wl-side">${side}</div>
         <div class="wl-actions">${actions}</div>

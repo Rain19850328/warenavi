@@ -157,6 +157,8 @@
       : (digits.match(/\d{1,2}/g) || []).join('-');
     return { zone, rest };
   }
+  // 뒤쪽까지 끝까지 친 값인지(E04·ㄷ04·1203·SR2-E-04). 조합 중에도 바로 정리해도 되는지 정할 때 쓴다.
+  function isFullRackCode(value) { return /^(\d{2}-\d{2}|[A-F]-\d{2})$/.test(splitRackCode(value).rest); }
   // 입력 칸(form.elements.zone / .rack)에 값을 나눠 넣는다. 선택 상자에 없는 구역이면 항목을 추가한다.
   function applyRackCode(form, value) {
     const parts = splitRackCode(value);
@@ -329,7 +331,7 @@
     chip,
     isPresenceRack,
     rackChips,
-    rackCode: { zones: RACK_ZONES, split: splitRackCode, apply: applyRackCode, read: readRackCode },
+    rackCode: { zones: RACK_ZONES, split: splitRackCode, apply: applyRackCode, read: readRackCode, isFull: isFullRackCode },
     dateBar,
     busy,
     api: { get: apiGet, post: apiPost },
