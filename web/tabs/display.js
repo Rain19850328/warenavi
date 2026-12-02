@@ -71,7 +71,18 @@
 .tab-display .dp-reqs li:last-child{ padding-bottom: 0; }
 .tab-display .dp-reqs__who{ margin-right: 4px; font-size: 12px; color: #64748b; }
 .tab-display .dp-reqs__note{ font-weight: 600; color: #0f172a; }
-.tab-display .dp-side-sub{ font-size: 11px; color: #64748b; }
+.tab-display .dp-head{ display: flex; align-items: flex-start; gap: 8px 12px; }
+.tab-display .dp-head__main{ flex: 1 1 0; min-width: 0; }
+.tab-display .dp-head .wl-side{ max-width: 96px; }
+.tab-display .wl-row.is-done{ opacity: 1; }
+.tab-display .wl-row.is-done .dp-head, .tab-display .wl-row.is-done .dp-stock, .tab-display .wl-row.is-done .dp-racks,
+.tab-display .wl-row.is-done .dp-reqs, .tab-display .wl-row.is-done .dp-note, .tab-display .wl-row.is-done .wl-meta{ opacity: .55; }
+.tab-display .dp-done-who{ font-weight: 500; color: #047857; white-space: nowrap; }
+.tab-display .dp-zone{
+  margin: 26px 0 2px; padding: 0 2px 6px; border-bottom: 3px solid #0f172a;
+  font-size: 20px; font-weight: 800; color: #0f172a; letter-spacing: .3px;
+}
+.tab-display .dp-summary + .dp-zone{ margin-top: 4px; }
 .tab-display .wl-actions .dp-act-main{ flex: 1 1 120px; min-height: 40px; font-size: 15px; }
 .tab-display .dp-state{ display: grid; justify-items: center; gap: 4px; padding-bottom: 20px; }
 @media (min-width: 640px){
@@ -152,12 +163,18 @@
   const cmp = (a, b) => String(a ?? '').localeCompare(String(b ?? ''), 'en', { numeric: true });
   const GROUP_NONE = '(none)';   // 스토리지렉 재고 없음: 렉 묶음들 뒤
   const GROUP_DONE = '(done)';   // 완료: 맨 뒤
-  const groupRank = key => (key === GROUP_DONE ? 2 : key === GROUP_NONE ? 1 : 0);
+  // SR2·SR3 은 아래 구역. 그 밖(SR1 등)은 위 구역.
+  const isLowerZone = code => /^SR[23]-/i.test(String(code || '').trim());
+  // 순서: 위 구역(SR1) → 스토리지렉 재고 없음 → 아래 구역(SR2·SR3) → 완료
+  const groupRank = key => (key === GROUP_DONE ? 3 : key === GROUP_NONE ? 1 : isLowerZone(key) ? 2 : 0);
 
-  // 가져올 곳이 여러 군데면 렉 코드가 가장 앞선 곳의 묶음에 넣는다.
+  // 가져올 곳이 여러 군데면 위 구역(SR1 등) 렉 중 번호가 가장 큰 곳의 묶음에 넣는다.
+  // 위 구역 렉이 없으면 아래 구역(SR2·SR3) 렉 중 가장 큰 곳. 묶음끼리는 렉 번호 내림차순.
   function rackKeyOf(r) {
-    const codes = rackList(r).map(x => String(x.rack_code)).sort(cmp);
-    return codes.length ? codes[0] : GROUP_NONE;
+    const codes = rackList(r).map(x => String(x.rack_code));
+    const upper = codes.filter(c => !isLowerZone(c));
+    const pool = upper.length ? upper : codes;
+    return pool.length ? pool.sort(cmp)[pool.length - 1] : GROUP_NONE;
   }
   // 방금 처리한 행은 원래 묶음에 그대로 둔다(완료하면 렉 재고가 줄어 묶음이 바뀔 수 있으므로 기억해 둔 키를 쓴다).
   function groupOf(r) {
@@ -181,7 +198,7 @@
     return rows.slice().sort((a, b) => {
       const ga = groupOf(a);
       const gb = groupOf(b);
-      if (ga !== gb) return groupRank(ga) - groupRank(gb) || cmp(ga, gb);
+      if (ga !== gb) return groupRank(ga) - groupRank(gb) || cmp(gb, ga);
       return cmp(a.location_code, b.location_code) || cmp(a.item_code, b.item_code);
     });
   }
@@ -277,20 +294,18 @@
       racks = `<div class="dp-racks">${buttons}</div>${take}`;
     }
     const takenQty = numOrNull(r.taken_qty);
+    // 완료한 사람·시각은 오른쪽 칸이 아니라 본문 초록 줄에 둔다(오른쪽 칸 폭이 완료 전후 같게).
+    const doneWho = done ? [r.done_by_name, UI.fmtDateTime(r.done_at)].filter(Boolean).join(' ') : '';
+    const doneSpan = doneWho ? `<span class="dp-done-who">완료 ${esc(doneWho)}</span>` : '';
     const taken = done && r.taken_rack_code && takenQty
-      ? `<div class="dp-taken">가져온 곳 ${esc(r.taken_rack_code)} · ${UI.isPresenceRack(r.taken_rack_code) ? '칸 비움' : `${esc(UI.num(takenQty))}개 차감`}</div>`
-      : '';
+      ? `<div class="dp-taken">가져온 곳 ${esc(r.taken_rack_code)} · ${UI.isPresenceRack(r.taken_rack_code) ? '칸 비움' : `${esc(UI.num(takenQty))}개 차감`}${doneSpan ? ` · ${doneSpan}` : ''}</div>`
+      : doneSpan ? `<div class="dp-taken">${doneSpan}</div>` : '';
 
     const who = [r.requested_by_name, UI.fmtDateTime(r.created_at)].filter(Boolean).join(' · ');
 
     const total = numOrNull(r.stock_today);
     let side = `<div class="dp-total"><span class="dp-total__label">총 재고</span><span class="dp-total__num${total === 0 ? ' is-zero' : ''}">${esc(UI.num(total))}</span></div>`;
-    if (done) {
-      const doneWho = [r.done_by_name, UI.fmtDateTime(r.done_at)].filter(Boolean).join(' ');
-      side += UI.chip('완료', 'ok') + (doneWho ? `<span class="dp-side-sub">완료 · ${esc(doneWho)}</span>` : '');
-    } else {
-      side += UI.chip('미완료', 'warn');
-    }
+    side += done ? UI.chip('완료', 'ok') : UI.chip('미완료', 'warn');
 
     const actions = (done
       ? '<button type="button" class="btn-ghost btn-sm" data-act="reopen">되돌리기</button>'
@@ -299,15 +314,19 @@
     return `
       <li class="wl-row${done ? ' is-done' : ''}" data-id="${esc(id)}">
         <div class="wl-main">
-          <div class="dp-top"><span class="dp-loc">${esc(locText(r.location_code))}</span>${chips.join('')}</div>
-          <button type="button" class="wl-name dp-name" data-act="open-item" title="상품검색에서 보기">${esc(r.item_name || r.item_code)}</button>
+          <div class="dp-head">
+            <div class="dp-head__main">
+              <div class="dp-top"><span class="dp-loc">${esc(locText(r.location_code))}</span>${chips.join('')}</div>
+              <button type="button" class="wl-name dp-name" data-act="open-item" title="상품검색에서 보기">${esc(r.item_name || r.item_code)}</button>
+            </div>
+            <div class="wl-side">${side}</div>
+          </div>
           ${stockInfo}
           ${racks}
           ${taken}
           ${requestsHtml(r) || `${r.request_note ? `<div class="dp-note">요청 메모: ${esc(r.request_note)}</div>` : ''}
           ${who ? `<div class="wl-meta">요청: ${esc(who)}</div>` : ''}`}
         </div>
-        <div class="wl-side">${side}</div>
         <div class="wl-actions">${actions}</div>
       </li>`;
   }
@@ -339,11 +358,19 @@
       if (last && last.key === key) last.rows.push(r);
       else groups.push({ key, rows: [r] });
     }
+    let zone = -1;
     body.innerHTML =
       `<p class="dp-summary">표시 ${esc(UI.num(rows.length))}건 / 전체 ${esc(UI.num(state.items.length))}건 · 가져올 곳 순</p>` +
-      groups.map(g => `
+      groups.map(g => {
+        // 구역 제목: 위 구역 첫 묶음 위 'SR1', 아래 구역 첫 묶음 위 'SR2 · SR3'(그 구역 카드가 없으면 제목도 없다)
+        const rank = groupRank(g.key);
+        let head = '';
+        if ((rank === 0 || rank === 2) && rank !== zone) head = `<h2 class="dp-zone">${rank === 0 ? 'SR1' : 'SR2 · SR3'}</h2>`;
+        zone = rank;
+        return `${head}
         <h3 class="dp-group${g.key === GROUP_DONE || g.key === GROUP_NONE ? ' dp-group--plain' : ''}">${esc(groupLabel(g.key))}<span>${esc(UI.num(g.rows.length))}건</span></h3>
-        <ul class="wl-list">${g.rows.map(rowHtml).join('')}</ul>`).join('');
+        <ul class="wl-list">${g.rows.map(rowHtml).join('')}</ul>`;
+      }).join('');
   }
 
   // 한 행만 다시 그린다(스크롤·필터 유지)
