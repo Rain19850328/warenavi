@@ -225,7 +225,7 @@
           <div class="irr-info">
             <div class="irr-loc">${esc(locText(line.location_code))}</div>
             <button type="button" class="wl-name irr-name" data-act="open-item" title="상품검색에서 보기">${esc(line.item_name || line.item_code)}</button>
-            <div class="wl-meta"><span>재고 ${esc(UI.num(line.stock_today))}</span> ${UI.rackChips(line.racks)}</div>
+            <div class="wl-meta"><span>MOPS 재고 ${esc(UI.num(line.stock_today))}</span> ${UI.rackChips(line.racks)}</div>
           </div>
           <div class="irr-side">
             <div class="irr-qty">${esc(UI.num(line.qty))}개</div>
@@ -262,14 +262,19 @@
     const el = state.els.summary;
     if (!el) return;
     if (!state.loaded || !state.bundles.length) { el.hidden = true; el.innerHTML = ''; return; }
+    // 주문서에서 제외된 묶음은 할 일이 아니므로 상태별 숫자에서 빼고 '제외'로 따로 센다.
+    // → 대기 + 작업중 = 홈 '오늘 할 일'·탭 뱃지의 남은 묶음 수.
     const count = { '대기': 0, '작업중': 0, '포장완료': 0 };
+    let stale = 0;
     for (const b of state.bundles) {
+      if (b.stale) { stale += 1; continue; }
       if (count[b.status] !== undefined) count[b.status] += 1;
     }
     el.hidden = false;
     el.innerHTML =
       `총 <b>${esc(UI.num(state.bundles.length))}</b>묶음 · ` +
-      `대기 <b>${count['대기']}</b> / 작업중 <b>${count['작업중']}</b> / 포장완료 <b>${count['포장완료']}</b>`;
+      `남은 <b>${count['대기'] + count['작업중']}</b> (대기 ${count['대기']} / 작업중 ${count['작업중']}) · 포장완료 <b>${count['포장완료']}</b>` +
+      (stale ? ` · 제외 ${stale}` : '');
   }
 
   function renderFilter() {

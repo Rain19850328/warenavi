@@ -1,4 +1,4 @@
-// tabs/items.js — 상품검색 탭: 검색 → 선택 → 상세 → 수정 / 수량확인·진열 요청
+// tabs/items.js — 상품검색 탭: 검색 → 선택 → 상세 → 수정 / 재고실사·진열 요청
 (function () {
   'use strict';
 
@@ -13,8 +13,8 @@
     stock: {
       path: '/stock_checks/request',
       flag: 'stock_check',
-      label: '수량확인 요청',
-      title: '수량확인 요청',
+      label: '재고실사 요청',
+      title: '재고실사 요청',
       help: '진열랙 수량이 전산 재고와 다를 때 요청합니다.',
       placeholder: '예: 진열랙에 3개만 있음 (선택)',
       okToast: '재고실사 리스트에 추가했습니다',
@@ -230,8 +230,8 @@ body:has(#view-items:not([hidden]) .ti-edit-btns) .toast-host{ bottom: calc(var(
   const TODOS = [
     { key: 'irregular_open', label: '이형포장', unit: '남은 묶음', tab: 'irregular' },
     { key: 'display_open', label: '진열보충', unit: '미완료', tab: 'display' },
-    { key: 'stock_check_pending', label: '재고실사', unit: '미확인', tab: 'stockcheck' },
-    { key: 'mismatch_open', label: '불일치', unit: '미처리', tab: 'stockcheck', params: { open: 1 } },
+    { key: 'stock_check_pending', label: '재고실사', unit: '요청 미확인', tab: 'stockcheck' },
+    // 불일치는 실사반영에서 판단하므로 따로 세지 않는다(같은 건을 두 번 세지 않도록).
     { key: 'review_open', label: '실사반영', unit: '판단 대기', tab: 'review' },
   ];
 
@@ -313,8 +313,8 @@ body:has(#view-items:not([hidden]) .ti-edit-btns) .toast-host{ bottom: calc(var(
           <div class="wl-meta">${stockChip(it.stock_status)}${gradeChip(it.item_status)}</div>
         </div>
         <div class="wl-side">
-          <span class="ti-qty">총 재고 <b>${esc(UI.num(it.stock_qty))}</b></span>
-          <span class="ti-qty">스토리지렉 <b>${esc(UI.num(it.rack_qty))}</b></span>
+          <span class="ti-qty">MOPS 재고 <b>${esc(UI.num(it.stock_qty))}</b></span>
+          <span class="ti-qty">렉 재고 <b>${esc(UI.num(it.rack_qty))}</b></span>
         </div>
       </li>`;
   }
@@ -571,7 +571,7 @@ body:has(#view-items:not([hidden]) .ti-edit-btns) .toast-host{ bottom: calc(var(
     }).join('');
     return `
           <div class="ti-racks">
-            ${buttons || UI.chip('스토리지렉 재고 없음', 'muted')}
+            ${buttons || UI.chip('렉 재고 없음', 'muted')}
             <button type="button" class="btn-sm ti-rack-in" data-act="rack-in">+ 입고</button>
           </div>
           ${racks.length ? '<p class="ti-hint">렉을 누르면 그 위치에서 출고합니다.</p>' : ''}
@@ -608,12 +608,14 @@ body:has(#view-items:not([hidden]) .ti-edit-btns) .toast-host{ bottom: calc(var(
           <div><dt>단품 운반상자 타입</dt><dd>${packed ? esc(carrierLabel(pk.carrier_type)) : '미지정'}</dd></div>
         </dl>
         <div class="ti-section">
-          <h3>재고정보</h3>
+          <h3>재고</h3>
           <div class="ti-stock">
-            <span>SR1:<b>${rowQty('SR1') > 0 ? esc(UI.num(rowQty('SR1'))) : '없음'}</b></span>
+            <span>MOPS 재고:<b>${esc(UI.num(st.total))}</b></span>
+          </div>
+          <div class="ti-stock">
+            <span>렉 재고 · SR1:<b>${rowQty('SR1') > 0 ? esc(UI.num(rowQty('SR1'))) : '없음'}</b></span>
             <span>SR2:<b>${esc(sr2Text)}</b></span>
             ${sr3Qty > 0 ? `<span>SR3:<b>${esc(UI.num(sr3Qty))}</b></span>` : ''}
-            <span>총재고:<b>${esc(UI.num(st.total))}</b></span>
           </div>
           ${racksHtml(item)}
         </div>

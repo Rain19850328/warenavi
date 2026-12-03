@@ -1,6 +1,6 @@
 // tabs/review.js — 실사반영 탭(관리자 전용)
 // 재고실사에서 불일치로 기록된 건을 날짜별로 보여 주고, 관리자가 반영 / 보류 / 미반영을 판단한다(품절처리 탭과 같은 배치).
-// 반영하면 서버가 그 자리에서 MOPS 장부 실재고를 센 수량으로 맞추고 결과(반영 완료/실패)를 돌려준다. 실패한 건은 다시 반영할 수 있다.
+// 반영하면 서버가 그 자리에서 실사 때 MOPS 재고와 센 수량의 차이만큼 MOPS 재고를 고치고 결과(반영 완료/실패)를 돌려준다. 실패한 건은 다시 반영할 수 있다.
 (function () {
   'use strict';
 
@@ -94,10 +94,13 @@
     const s = String(code ?? '').trim();
     return !s || s === '00' ? '위치 미지정' : s;
   }
-  // 판단 기준이 되는 DB 재고: 지금 재고를 쓰고, 없으면 확인 당시 값.
-  function dbStock(r) {
-    return numOrNull(r.stock_today) ?? numOrNull(r.db_stock);
+  // 비교 기준 = 재고실사 때의 MOPS 재고. 반영은 이 값과 센 수량의 차이만큼 MOPS 재고를 고치므로
+  // (실사 뒤 팔리거나 들어온 수량은 그대로 남는다) 화면도 같은 값으로 비교해야 숫자가 맞는다.
+  // 실사 때 읽은 장부값(live_stock) → 불일치 기록 때의 값(db_stock) → 지금 값(stock_today) 순.
+  function baseStock(r) {
+    return numOrNull(r.live_stock) ?? numOrNull(r.db_stock) ?? numOrNull(r.stock_today);
   }
+  function nowStock(r) { return numOrNull(r.stock_today); }
   function isDecided(r) { return r.review_status === 'applied' || r.review_status === 'rejected'; }
   // 재고실사 탭과 같은 순서: 로케이션 코드 영어(A~Z) → 한글(가나다), 숫자는 크기순, 위치 미지정은 맨 뒤.
   function sortRows(rows) {
@@ -124,28 +127,27 @@
   }
 
   /* ---------- rendering ---------- */
-  // 이 탭의 중심: DB재고와 실제로 센 실재고, 그 차이. 반영하면 DB재고를 실재고 값으로 맞춘다.
+  // 이 탭의 중심: 실사 때 MOPS 재고와 센 수량, 그 차이. 반영하면 그 차이만큼 MOPS 재고를 고친다.
   function compareHtml(r) {
-    const db = dbStock(r);
+    const base = baseStock(r);
     const counted = numOrNull(r.counted_qty);
-    const d = db !== null && counted !== null ? counted - db : null;
+    const d = base !== null && counted !== null ? counted - base : null;
     const diffCls = d === null || d === 0 ? 'rv-diff--zero' : d < 0 ? 'rv-diff--minus' : 'rv-diff--plus';
     const diffText = d === null ? '-' : `${d > 0 ? '+' : ''}${UI.num(d)}`;
-    const atCheck = numOrNull(r.db_stock);
-    const pa = numOrNull(r.live_stock);
-    // 재고실사 때 읽은 MOPS 장부 실재고가 있으면 그것이 비교 기준이다. 반영해도 그 뒤 팔리거나 들어온 수량은 장부에 그대로 남는다.
-    const sub = pa !== null
-      ? `<div class="rv-sub">재고실사 때 MOPS 장부 실재고 <b>${esc(UI.num(pa))}</b>개${r.live_stock_at ? ` (${esc(UI.fmtDateTime(r.live_stock_at))})` : ''} · 반영해도 그 뒤 팔리거나 들어온 수량은 그대로 유지됩니다.</div>`
-      : atCheck !== null && db !== null && atCheck !== db
-        ? `<div class="rv-sub">불일치를 기록할 때의 DB재고는 ${esc(UI.num(atCheck))}개였습니다.</div>` : '';
+    const now = nowStock(r);
+    const at = r.live_stock_at || r.checked_at;
+    const subs = [];
+    if (at) subs.push(`실사 시각 ${esc(UI.fmtDateTime(at))}`);
+    if (now !== null && base !== null && now !== base) subs.push(`지금 MOPS 재고 <b>${esc(UI.num(now))}</b>개 (실사 뒤 팔리거나 들어온 수량 포함)`);
+    const sub = subs.length ? `<div class="rv-sub">${subs.join(' · ')}</div>` : '';
     const done = r.review_status === 'applied';
-    const apply = r.review_status === 'rejected' || db === null || counted === null ? ''
-      : `<div class="rv-apply${done ? ' rv-apply--done' : ''}">DB재고 <b>${esc(UI.num(done ? (atCheck ?? db) : db))}</b> &gt;&gt; 실재고 <b>${esc(UI.num(counted))}</b> ${done ? '반영했습니다.' : '반영한다.'}</div>`;
+    const apply = r.review_status === 'rejected' || d === null || d === 0 ? ''
+      : `<div class="rv-apply${done ? ' rv-apply--done' : ''}">MOPS 재고를 <b>${esc(UI.num(Math.abs(d)))}</b>개 ${d < 0 ? '줄' : '늘'}${done ? '였습니다.' : '입니다.'}</div>`;
     return `
           <div class="rv-compare">
-            <div class="rv-compare__box"><span class="rv-compare__label">DB재고</span><span class="rv-compare__num rv-compare__num--db">${esc(UI.num(db))}</span></div>
+            <div class="rv-compare__box"><span class="rv-compare__label">실사 때 MOPS</span><span class="rv-compare__num rv-compare__num--db">${esc(UI.num(base))}</span></div>
             <span class="rv-compare__sign" aria-hidden="true">→</span>
-            <div class="rv-compare__box"><span class="rv-compare__label">실재고</span><span class="rv-compare__num">${esc(UI.num(counted))}</span></div>
+            <div class="rv-compare__box"><span class="rv-compare__label">센 수량</span><span class="rv-compare__num">${esc(UI.num(counted))}</span></div>
             <span class="rv-compare__sign" aria-hidden="true">=</span>
             <div class="rv-compare__box"><span class="rv-compare__label">차이</span><span class="rv-compare__num ${diffCls}">${esc(diffText)}</span></div>
           </div>
@@ -183,7 +185,11 @@
     const stateChip = `<span class="rv-state-chip">${decision ? UI.chip(decision.label, decision.tone) : UI.chip('대기', 'warn')}</span>`;
 
     const notes = [];
-    if (r.mismatch_reason) notes.push(`<div class="rv-note rv-note--reason">사유: ${esc(r.mismatch_reason)}</div>`);
+    if (r.mismatch_reason) {
+      // 2026-11-19 전에는 재고 기준이 플레이오토였다. 그때 자동으로 적힌 사유는 옛 기록임을 붙여 보여 준다.
+      const old = r.mismatch_reason.includes('플레이오토') ? ' (재고 기준이 MOPS로 바뀌기 전 기록)' : '';
+      notes.push(`<div class="rv-note rv-note--reason">사유: ${esc(r.mismatch_reason + old)}</div>`);
+    }
     if (r.request_note) notes.push(`<div class="rv-note">요청 메모: ${esc(r.request_note)}</div>`);
     if (decision) {
       const who = [r.reviewed_by_name, UI.fmtDateTime(r.reviewed_at)].filter(Boolean).join(' · ');
@@ -301,12 +307,18 @@
     syncToolbar();
   }
 
+  // 반영하면 MOPS 재고가 얼마나 바뀌는지 한 문장으로.
+  function changeText(base, counted) {
+    const d = base !== null && counted !== null ? counted - base : null;
+    return d ? `MOPS 재고를 ${UI.num(Math.abs(d))}개 ${d < 0 ? '줄입니다' : '늘립니다'}.` : 'MOPS 재고를 센 수량에 맞춥니다.';
+  }
+
   function confirmText(r, decision) {
-    const db = dbStock(r);
+    const base = baseStock(r);
     const counted = numOrNull(r.counted_qty);
-    const head = `${r.item_name || r.item_code}\n총 재고 ${UI.num(db)} → 실재고 ${UI.num(counted)}`;
+    const head = `${r.item_name || r.item_code}\n실사 때 MOPS 재고 ${UI.num(base)} → 센 수량 ${UI.num(counted)}`;
     if (decision === 'applied') {
-      return `${head}\n\nMOPS 장부 실재고를 ${UI.num(counted)}개로 맞춥니다. 재고실사 뒤 팔리거나 들어온 수량은 그대로 유지됩니다. 반영할까요?`;
+      return `${head}\n\n${changeText(base, counted)} 실사 뒤 팔리거나 들어온 수량은 그대로 유지됩니다. 반영할까요?`;
     }
     if (decision === 'rejected') return `${head}\n\n반영하지 않고 닫을까요?`;
     return '';
@@ -346,7 +358,7 @@
     return item;
   }
 
-  // 반영한 실재고가 기준 미만이면 품절처리에 자동으로 올린다(재고실사의 '일치'와 같은 기준).
+  // 반영한 센 수량이 기준 미만이면 품절처리에 자동으로 올린다(재고실사의 '일치'와 같은 기준).
   const AUTO_SOLDOUT_BELOW = 10;
   async function autoSoldout(r) {
     const qty = numOrNull(r.counted_qty);
@@ -355,8 +367,8 @@
     try {
       const res = await UI.api.post('/soldout_items/add', { item_code: r.item_code, source: 'review', source_id: r.id });
       UI.toast(res && res.created === false
-        ? `실재고 ${UI.num(qty)}개 · 이미 품절처리에 있는 상품입니다`
-        : `실재고 ${UI.num(qty)}개 · 품절처리에 자동으로 추가했습니다`, 'info');
+        ? `센 수량 ${UI.num(qty)}개 · 이미 품절처리에 있는 상품입니다`
+        : `센 수량 ${UI.num(qty)}개 · 품절처리에 자동으로 추가했습니다`, 'info');
       Shell.refreshBadges();
     } catch (err) {
       if (!err || err.code !== 'AUTH_REQUIRED') {
@@ -375,7 +387,7 @@
 
   async function resend(btn, r) {
     const id = String(r.id);
-    if (!(await UI.confirm(`${r.item_name || r.item_code}\nMOPS 장부 실재고를 ${UI.num(numOrNull(r.counted_qty))}개로 맞춥니다. 재고실사 뒤 팔리거나 들어온 수량은 그대로 유지됩니다. 다시 반영할까요?`))) return;
+    if (!(await UI.confirm(`${r.item_name || r.item_code}\n${changeText(baseStock(r), numOrNull(r.counted_qty))} 실사 뒤 팔리거나 들어온 수량은 그대로 유지됩니다. 다시 반영할까요?`))) return;
     const res = await UI.busy(btn, () => UI.api.post('/stock_reviews/send', { id: r.id }));
     if (res === undefined) return;
     toastApply(applyItem(id, res && res.item));

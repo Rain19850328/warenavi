@@ -183,7 +183,7 @@
 
   function rackChips(racks) {
     const list = Array.isArray(racks) ? racks.filter(r => r && r.rack_code) : [];
-    if (!list.length) return chip('스토리지렉 재고 없음', 'muted');
+    if (!list.length) return chip('렉 재고 없음', 'muted');
     return `<span class="rack-chips">${list.map(r => chip(`${r.rack_code} · ${isPresenceRack(r.rack_code) ? '있음' : num(r.qty)}`, 'info')).join('')}</span>`;
   }
 

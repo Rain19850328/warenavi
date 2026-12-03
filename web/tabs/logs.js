@@ -85,7 +85,7 @@
     const status = text(d.status);
     const label = { sent: 'MOPS 반영 완료', failed: 'MOPS 반영 실패', pending: 'MOPS 반영 대기' }[status] || status;
     const tone = { sent: 'ok', failed: 'danger', pending: 'warn' }[status] || 'muted';
-    return ['실사반영', tone, 'stockcheck', joinParts([`${label} (실재고 ${count(d.counted_qty)})`, d.message])];
+    return ['실사반영', tone, 'stockcheck', joinParts([`${label} (센 수량 ${count(d.counted_qty)})`, d.message])];
   }
 
   const ACTIONS = {
@@ -106,9 +106,9 @@
     },
     stock_check_auto: d => ['재고실사', 'muted', 'stockcheck', `자동 대상 ${count(d.count)}건 추가`],
     stock_check_request: d => ['재고실사', 'info', 'stockcheck', joinParts([withSource('요청', d.source), d.note])],
-    stock_check_match: d => ['재고실사', 'ok', 'stockcheck', `일치 (재고 ${count(d.db_stock)})`],
+    stock_check_match: d => ['재고실사', 'ok', 'stockcheck', `일치 (MOPS 재고 ${count(d.db_stock)})`],
     stock_check_mismatch: d => ['재고실사', 'danger', 'stockcheck',
-      joinParts([`불일치: DB ${count(d.db_stock)} / 실재고 ${count(d.counted_qty)}`, d.reason])],
+      joinParts([`불일치: MOPS 재고 ${count(d.db_stock)} / 센 수량 ${count(d.counted_qty)}`, d.reason])],
     stock_check_reset: () => ['재고실사', 'muted', 'stockcheck', '확인 취소'],
     stock_check_resolve: d => ['재고실사', 'ok', 'stockcheck', joinParts(['처리완료', d.note])],
     stock_check_reopen: () => ['재고실사', 'warn', 'stockcheck', '처리 취소'],
@@ -117,7 +117,7 @@
       const label = { applied: '반영', held: '보류', rejected: '미반영', pending: '판단 취소' }[decision] || decision;
       const tone = { applied: 'ok', held: 'warn', rejected: 'muted', pending: 'warn' }[decision] || 'muted';
       return ['실사반영', tone, 'stockcheck',
-        joinParts([`${label}: DB ${count(d.db_stock)} / 실재고 ${count(d.counted_qty)}`, d.note])];
+        joinParts([`${label}: MOPS 재고 ${count(d.db_stock)} / 센 수량 ${count(d.counted_qty)}`, d.note])];
     },
     // MOPS 장부 반영 결과.
     stock_check_mops: stockCheckMopsAction,

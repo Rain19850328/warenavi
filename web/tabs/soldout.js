@@ -143,7 +143,7 @@
     const rackBoxes = racks.map(x =>
       `<span class="so-rack">${esc(x.rack_code)}<b>${UI.isPresenceRack(x.rack_code) ? '있음' : `${esc(UI.num(x.qty))}개`}</b></span>`).join('');
     const totalNum = it.stock_today === null || it.stock_today === undefined || it.stock_today === '' ? null : Number(it.stock_today);
-    const total = `<div class="so-total"><span class="so-total__label">총 재고</span><span class="so-total__num${totalNum === 0 ? ' is-zero' : ''}">${esc(UI.num(totalNum))}</span></div>`;
+    const total = `<div class="so-total"><span class="so-total__label">MOPS 재고</span><span class="so-total__num${totalNum === 0 ? ' is-zero' : ''}">${esc(UI.num(totalNum))}</span></div>`;
     return `
       <li class="wl-row${it.disabled ? ' is-done' : ''}" data-id="${esc(it.id)}">
         <div class="wl-main">
@@ -153,11 +153,11 @@
             ${it.item_status ? UI.chip(`판매등급 ${it.item_status}`, 'muted') : ''}
           </div>
           <button type="button" class="wl-name so-name" data-act="open-item" title="상품검색에서 보기">${esc(it.item_name || it.item_code)}</button>
-          <div class="so-stock"><span class="so-stock__title">재고정보</span>
+          <div class="so-stock"><span class="so-stock__title">렉 재고</span>
             <span>SR1:<b>${sr1 > 0 ? esc(UI.num(sr1)) : '없음'}</b></span>
             <span>SR2:<b>${racks.some(x => UI.isPresenceRack(x.rack_code)) ? '있음' : '없음'}</b></span>
             ${sr3 > 0 ? `<span>SR3:<b>${esc(UI.num(sr3))}</b></span>` : ''}</div>
-          <div class="so-racks">${rackBoxes || UI.chip('스토리지렉 재고 없음', 'muted')}</div>
+          <div class="so-racks">${rackBoxes || UI.chip('렉 재고 없음', 'muted')}</div>
           <div class="so-status"><span class="so-status__title">재고상태</span><b class="so-status__val so-status--${statusTone(cur)}">${esc(cur || '상태 없음')}</b></div>
           <div class="wl-meta"><span>${added}</span></div>
           ${last}

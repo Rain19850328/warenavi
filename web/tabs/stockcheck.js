@@ -177,6 +177,16 @@
     return passStatus(r) && passDisc(r) && passText(r);
   }
 
+  // 미확인을 '요청'(상품검색·이형포장에서 사람이 요청 → 뱃지·홈 숫자)과 '자동'(재고가 적어 자동으로 오른 것)으로 나눠 보여 준다.
+  function pendingSplitText() {
+    let req = 0, auto = 0;
+    for (const r of state.items) {
+      if (r.status !== 'pending' || !passDisc(r) || !passText(r)) continue;
+      if (isRequested(r)) req++; else auto++;
+    }
+    return req + auto ? ` · 미확인: 요청 <b>${esc(UI.num(req))}</b> · 자동 ${esc(UI.num(auto))}` : '';
+  }
+
   function updateCounts() {
     const st = { all: 0, pending: 0, match: 0, mismatch: 0 };
     for (const r of state.items) {
@@ -217,34 +227,39 @@
     if (!item || !Object.prototype.hasOwnProperty.call(item, 'live_stock')) return;
     const stock = numOrNull(item.live_stock);
     if (stock === null) {
-      UI.toast('이 상품은 MOPS 장부에 없어 장부와 비교하지 않고 기록했습니다', 'info');
+      UI.toast('이 상품은 MOPS에 없어 재고와 비교하지 않고 기록했습니다', 'info');
       return;
     }
     const n = UI.num(stock);
     if (asked === 'match' && item.status === 'mismatch') {
-      UI.toast(`MOPS 장부 실재고 ${n}개와 달라 불일치로 기록했습니다 · 실사반영으로 넘어갑니다`, 'info');
+      UI.toast(`MOPS 재고 ${n}개와 달라 불일치로 기록했습니다 · 실사반영으로 넘어갑니다`, 'info');
     } else if (asked === 'mismatch' && item.status === 'match') {
-      UI.toast(`MOPS 장부 실재고 ${n}개와 같아 일치로 기록했습니다`, 'ok');
+      UI.toast(`MOPS 재고 ${n}개와 같아 일치로 기록했습니다`, 'ok');
     }
   }
 
+  // 미확인: 지금 MOPS 재고. 확인한 줄: 실사 때 MOPS 재고(서버가 일치/불일치를 판정한 값, 실사반영과 같은 기준).
   function totalStock(r) {
+    const now = numOrNull(r.stock_today);
     const db = numOrNull(r.db_stock);
-    const live = numOrNull(r.stock_today);
-    return r.status === 'pending' ? (live ?? db) : (db ?? live);
+    const live = numOrNull(r.live_stock);
+    return r.status === 'pending' ? (now ?? db) : (live ?? db ?? now);
   }
 
   function sideHtml(r) {
     const parts = [];
     const total = totalStock(r);
-    parts.push(`<div class="sc-total"><span class="sc-total__label">총 재고</span><span class="sc-total__num${total === 0 ? ' is-zero' : ''}">${esc(UI.num(total))}</span></div>`);
+    const label = r.status === 'pending' ? 'MOPS 재고' : '실사 때 MOPS';
+    parts.push(`<div class="sc-total"><span class="sc-total__label">${label}</span><span class="sc-total__num${total === 0 ? ' is-zero' : ''}">${esc(UI.num(total))}</span></div>`);
     const liveNow = numOrNull(r.stock_today);
     if (r.status !== 'pending' && liveNow !== null && total !== null && liveNow !== total) {
-      parts.push(`<span class="sc-side-sub">현재 ${esc(UI.num(liveNow))}</span>`);
+      parts.push(`<span class="sc-side-sub">지금 ${esc(UI.num(liveNow))}</span>`);
     }
-    // 진열보충 요청 · 일치/불일치 기록 때 읽은 MOPS 장부 실재고(판정은 이 값과 비교한다)
+    // 미확인인데 요청 때 읽어 둔 MOPS 재고가 지금과 다르면 함께 보여 준다(판정은 기록하는 순간의 값으로 한다).
     const pa = numOrNull(r.live_stock);
-    if (pa !== null) parts.push(`<span class="sc-side-sub sc-live">MOPS ${esc(UI.num(pa))}${r.live_stock_at ? ` · ${esc(hhmm(r.live_stock_at))}` : ''}</span>`);
+    if (r.status === 'pending' && pa !== null && pa !== total) {
+      parts.push(`<span class="sc-side-sub sc-live">요청 때 ${esc(UI.num(pa))}${r.live_stock_at ? ` · ${esc(hhmm(r.live_stock_at))}` : ''}</span>`);
+    }
     if (r.status === 'match' || r.status === 'mismatch') {
       parts.push(UI.chip(r.status === 'match' ? '일치' : '불일치', r.status === 'match' ? 'ok' : 'danger'));
       if (r.status === 'mismatch' && r.resolved) parts.push(UI.chip('처리완료', 'ok'));
@@ -252,14 +267,13 @@
       const review = { applied: ['반영', 'ok'], held: ['보류', 'warn'], rejected: ['미반영', 'muted'] }[r.review_status];
       if (r.status === 'mismatch' && review) parts.push(UI.chip(review[0], review[1]));
       const counted = numOrNull(r.counted_qty);
-      const db = numOrNull(r.db_stock);
       if (counted !== null) {
         let diff = '';
-        if (db !== null && counted !== db) {
-          const d = counted - db;
+        if (total !== null && counted !== total) {
+          const d = counted - total;
           diff = ` <span class="${d < 0 ? 'sc-diff--minus' : 'sc-diff--plus'}">(${d > 0 ? '+' : ''}${esc(UI.num(d))})</span>`;
         }
-        parts.push(`<span class="sc-side-qty">실재고 ${esc(UI.num(counted))}${diff}</span>`);
+        parts.push(`<span class="sc-side-qty">센 수량 ${esc(UI.num(counted))}${diff}</span>`);
       }
       const who = [r.checked_by_name, UI.fmtDateTime(r.checked_at)].filter(Boolean).join(' · ');
       if (who) parts.push(`<span class="sc-side-sub">${esc(who)}</span>`);
@@ -282,7 +296,7 @@
     const sr1 = rowQty('SR1');
     const sr3 = rowQty('SR3');
     const sr2 = racks.some(x => UI.isPresenceRack(x.rack_code)) ? '있음' : '없음';
-    return `<div class="sc-stock"><span class="sc-stock__title">재고정보</span>
+    return `<div class="sc-stock"><span class="sc-stock__title">렉 재고</span>
             <span>SR1:<b>${sr1 > 0 ? esc(UI.num(sr1)) : '없음'}</b></span>
             <span>SR2:<b>${esc(sr2)}</b></span>
             ${sr3 > 0 ? `<span>SR3:<b>${esc(UI.num(sr3))}</b></span>` : ''}</div>`;
@@ -296,7 +310,7 @@
       return `<button type="button" class="sc-rack${on ? ' is-active' : ''}" data-act="rack-out" data-rack="${esc(x.rack_code)}" aria-pressed="${on ? 'true' : 'false'}" title="이 위치에서 출고">${esc(x.rack_code)}<b>${
         UI.isPresenceRack(x.rack_code) ? '있음' : `${esc(UI.num(x.qty))}개`}</b></button>`;
     }).join('');
-    return `<div class="sc-racks">${buttons || UI.chip('스토리지렉 재고 없음', 'muted')}
+    return `<div class="sc-racks">${buttons || UI.chip('렉 재고 없음', 'muted')}
             <button type="button" class="btn-sm sc-rack-in" data-act="rack-in">+ 입고</button></div>`;
   }
 
@@ -350,7 +364,7 @@
       const reason = r.status === 'mismatch' ? (r.mismatch_reason || '') : '';
       return `
         <form class="sc-form" data-form="mismatch" novalidate>
-          <label class="field"><span>실재고 수량</span>
+          <label class="field"><span>센 수량</span>
             <input type="number" name="qty" inputmode="numeric" pattern="[0-9]*" min="0" step="1" required autocomplete="off" value="${esc(qty)}" /></label>
           <label class="field"><span>사유 (선택)</span>
             <input type="text" name="reason" maxlength="200" autocomplete="off" value="${esc(reason)}" /></label>
@@ -467,7 +481,7 @@
       return;
     }
     body.innerHTML =
-      `<p class="sc-summary">표시 ${esc(UI.num(rows.length))}건 / 전체 ${esc(UI.num(state.items.length))}건</p>` +
+      `<p class="sc-summary">표시 ${esc(UI.num(rows.length))}건 / 전체 ${esc(UI.num(state.items.length))}건${pendingSplitText()}</p>` +
       `<ul class="wl-list">${rows.map(rowHtml).join('')}</ul>`;
   }
 
@@ -770,7 +784,7 @@
       const raw = String(input.value).trim();
       const qty = Number(raw);
       if (!raw || !Number.isInteger(qty) || qty < 0) {
-        UI.toast('실재고 수량을 0 이상의 숫자로 입력해 주세요', 'error');
+        UI.toast('센 수량을 0 이상의 숫자로 입력해 주세요', 'error');
         input.focus();
         return;
       }

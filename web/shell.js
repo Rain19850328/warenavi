@@ -313,7 +313,8 @@
       else setRole('admin', false);
       // 상품검색 첫 화면의 '오늘 할 일' 카드가 같은 숫자를 쓴다.
       try { window.dispatchEvent(new CustomEvent('shell:counts')); } catch (_) {}
-      setBadge('stockcheck', n(c.stock_check_pending) + n(c.mismatch_open));
+      // 재고실사 뱃지 = 사람이 요청한 미확인 건(홈 '오늘 할 일'과 같은 숫자). 불일치는 실사반영 뱃지에서 센다.
+      setBadge('stockcheck', n(c.stock_check_pending));
       setBadge('display', n(c.display_open));
       setBadge('irregular', n(c.irregular_open));
       setBadge('review', n(c.review_open));

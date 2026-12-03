@@ -190,7 +190,7 @@
   }
   function groupLabel(key) {
     if (key === GROUP_DONE) return '완료';
-    if (key === GROUP_NONE) return '스토리지렉 재고 없음';
+    if (key === GROUP_NONE) return '렉 재고 없음';
     return key;
   }
 
@@ -262,7 +262,7 @@
       .reduce((sum, x) => sum + (Number(x.qty) || 0), 0);
     const sr1 = rowQty('SR1');
     const sr3 = rowQty('SR3');
-    const stockInfo = `<div class="dp-stock"><span class="dp-stock__title">재고정보</span>
+    const stockInfo = `<div class="dp-stock"><span class="dp-stock__title">렉 재고</span>
             <span>SR1:<b>${sr1 > 0 ? esc(UI.num(sr1)) : '없음'}</b></span>
             <span>SR2:<b>${rackList(r).some(x => UI.isPresenceRack(x.rack_code)) ? '있음' : '없음'}</b></span>
             ${sr3 > 0 ? `<span>SR3:<b>${esc(UI.num(sr3))}</b></span>` : ''}</div>`;
@@ -270,7 +270,7 @@
     const pick = done ? null : pickOf(r);
     let racks;
     if (!hasRacks(r)) {
-      racks = `<div class="dp-racks">${UI.chip('스토리지렉 재고 없음', 'muted')}</div>`;
+      racks = `<div class="dp-racks">${UI.chip('렉 재고 없음', 'muted')}</div>`;
     } else if (done) {
       racks = `<div class="dp-racks">${UI.rackChips(r.racks)}</div>`;
     } else {
@@ -304,7 +304,7 @@
     const who = [r.requested_by_name, UI.fmtDateTime(r.created_at)].filter(Boolean).join(' · ');
 
     const total = numOrNull(r.stock_today);
-    let side = `<div class="dp-total"><span class="dp-total__label">총 재고</span><span class="dp-total__num${total === 0 ? ' is-zero' : ''}">${esc(UI.num(total))}</span></div>`;
+    let side = `<div class="dp-total"><span class="dp-total__label">MOPS 재고</span><span class="dp-total__num${total === 0 ? ' is-zero' : ''}">${esc(UI.num(total))}</span></div>`;
     side += done ? UI.chip('완료', 'ok') : UI.chip('미완료', 'warn');
 
     const actions = (done
@@ -571,7 +571,7 @@
       // (지금 요청 RPC는 { ok, id, created }만 돌려주므로 item이 없으면 최상위 live_stock도 본다.)
       const liveStock = !res ? null : res.item && res.item.live_stock !== undefined ? res.item.live_stock : res.live_stock;
       const live = liveStock !== null && liveStock !== undefined && liveStock !== '' && Number.isFinite(Number(liveStock))
-        ? ` · MOPS 장부 실재고 ${UI.num(Number(liveStock))}개` : '';
+        ? ` · MOPS 재고 ${UI.num(Number(liveStock))}개` : '';
       UI.toast(`${existed ? '이미 오늘 재고실사 목록에 있는 상품입니다' : '재고실사 목록에 추가했습니다'}${live}`, existed ? 'info' : 'ok');
       const cur = state.index.get(id);
       if (cur) { cur.stock_requested = true; replaceRow(id); }
