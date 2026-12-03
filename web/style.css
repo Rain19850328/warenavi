@@ -319,13 +319,21 @@ body.auth-open { overflow: hidden; }
 .detail-actions .btn:active,
 .detail-actions button:active{ transform: translateY(1px); }
 
-/* Outbound (warn tone) + Move same style */
-#btnOutbound,
-#btnMove{
+/* Outbound = warn tone. Move stays neutral: it does not remove stock. */
+#btnOutbound{
   color: #7c2d12;
   background: linear-gradient(180deg,#fed7aa,#fdba74);
   border: 1px solid #f59e0b;
 }
+.detail-actions{ flex-wrap: wrap; align-items: center; }
+/* 고른 것이 없을 때: 색을 빼서 누를 수 없다는 것을 분명히 (id 선택자라 #btnOutbound 주황보다 우선) */
+#btnInbound:disabled,
+#btnOutbound:disabled,
+#btnMove:disabled{
+  cursor: not-allowed; color: #94a3b8; background: #f1f5f9; border-color: #e2e8f0;
+  box-shadow: none; transform: none; filter: none;
+}
+.detail-actions .detail-hint{ margin: 0; flex: 1 1 100%; font-size: 13px; color: #475569; }
 
 /* ---------- Dialogs ---------- */
 dialog{

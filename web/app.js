@@ -37,6 +37,8 @@ function setDialogPending(dlg, pending, submitSelector, pendingLabel = '처리�
     submitBtn.textContent = pending ? pendingLabel : submitBtn.dataset.defaultLabel;
     submitBtn.disabled = pending;
   }
+  // 불러오는 동안 목록이 바뀌었을 수 있다 → 위에서 모두 다시 켠 버튼을 지금 목록 기준으로 다시 맞춘다.
+  if (!pending && dlg.id === 'dlgNewInbound') updateNewInboundActionButtons();
 }
 
 function isDialogPending(dlg) {
@@ -1051,10 +1053,29 @@ function showDetail(ci) {
       tb.querySelectorAll('tr.sel').forEach(x=>x.classList.remove('sel'));
       tr.classList.add('sel');
       CURRENT_ITEM_SKU = it.sku;
+      syncMapActions();
     });
     tb.append(tr);
   }
+  syncMapActions();
   loadMovements().catch(err => console.warn('rack movement load failed', err));
+}
+
+// 창고지도 입고·출고·이동: 고른 것이 없으면 누를 수 없게 하고, 무엇을 골라야 하는지 한 줄로 알려준다.
+function syncMapActions() {
+  const hasCell = !!CURRENT_CELL;
+  const hasItem = hasCell && !!CURRENT_ITEM_SKU;
+  const set = (sel, on) => { const b = document.querySelector(sel); if (b) b.disabled = !on; };
+  set('#btnInbound', hasCell);
+  set('#btnOutbound', hasItem);
+  set('#btnMove', hasItem);
+  const hint = document.querySelector('#mapActHint');
+  if (hint) {
+    hint.textContent = !hasCell
+      ? '지도에서 칸을 누르면 입고할 수 있습니다.'
+      : (!hasItem ? '표에서 상품을 누르면 출고·이동할 수 있습니다.' : '');
+    hint.hidden = !hint.textContent;
+  }
 }
 
 function resetDetailPanel() {
@@ -1065,6 +1086,7 @@ function resetDetailPanel() {
   document.querySelector('#barFill').style.width = '0%';
   const tb = document.querySelector('#tblItems tbody');
   if (tb) tb.innerHTML = '';
+  syncMapActions();
 }
 
 /* ---------- inbound / outbound / move ---------- */
@@ -1471,6 +1493,8 @@ function updateNewInboundActionButtons(){
   const inboundBtn = dlg.querySelector('#btnNewInboundInbound');
   if (displayBtn) displayBtn.disabled = !hasSelectable;
   if (inboundBtn) inboundBtn.disabled = !hasSelectable;
+  const resetBtn = dlg.querySelector('#newInboundReset');
+  if (resetBtn) resetBtn.disabled = !(NEW_INBOUND.items || []).length;   // 지울 목록이 없으면 끔
 }
 
 function renderNewInboundTable(){
@@ -1488,7 +1512,7 @@ function renderNewInboundTable(){
     : `${all.length.toLocaleString('ko-KR')}건 중 ${items.length.toLocaleString('ko-KR')}건`;
   meta.textContent = all.length
     ? `${countText} · ${dlg.dataset.sourceName || '저장된 리스트'}`
-    : '저장된 리스트가 없습니다.';
+    : '';
 
   for (const item of items) {
     const tr = document.createElement('tr');
@@ -1514,7 +1538,7 @@ function renderNewInboundTable(){
   if (!items.length) {
     const tr = document.createElement('tr');
     tr.innerHTML = `<td colspan="4" class="muted" style="text-align:center;">${
-      all.length ? '검색한 상품이 이 리스트에 없습니다.' : '선택한 날짜에 저장된 신규입고리스트가 없습니다.'}</td>`;
+      all.length ? '검색한 상품이 이 리스트에 없습니다.' : '이 날짜에 저장된 신규입고 목록이 없습니다.<br>PC에서 [불러오기]로 엑셀을 올리면 여기에 나옵니다.'}</td>`;
     tbody.append(tr);
   }
 
@@ -1574,9 +1598,10 @@ async function resetNewInboundDate(){
     alert('초기화할 날짜를 먼저 선택하세요.');
     return;
   }
-  if (!confirm(`${dateText} 날짜의 신규입고 데이터를 초기화할까요?`)) {
-    return;
-  }
+  const count = (NEW_INBOUND.items || []).length;
+  const ok = await UI.confirm(`${dateText} 신규입고 목록 ${count.toLocaleString('ko-KR')}건을 모두 지울까요?
+지운 목록은 되돌릴 수 없고, 엑셀을 다시 불러와야 합니다.`);
+  if (!ok) return;
   try {
     setDialogPending(dlg, true, '#newInboundImport', '초기화 중...');
     const data = await postJSON(`${API_BASE}/new_inbound_list/import`, {
@@ -1610,7 +1635,6 @@ function ensureNewInboundDialog(){
         </div>
         <div class="view-toolbar new-inbound-toolbar">
           <button id="newInboundImport" type="button" class="btn-sm">불러오기</button>
-          <button id="newInboundReset" type="button" class="btn-sm">초기화</button>
           <input id="newInboundFile" type="file" accept=".xlsx,.xlsm,.xltx,.xltm" hidden />
           <input id="newInboundQuery" type="search" class="new-inbound-query" placeholder="SKU코드 · 상품명" aria-label="목록 내 검색" autocomplete="off" />
           <button type="button" class="btn-sm" data-scan-for="#newInboundQuery" title="사진으로 코드 읽기" aria-label="사진으로 코드 읽기">📷</button>
@@ -1628,6 +1652,9 @@ function ensureNewInboundDialog(){
             </thead>
             <tbody></tbody>
           </table>
+        </div>
+        <div class="new-inbound-reset-row">
+          <button id="newInboundReset" type="button" class="btn-ghost new-inbound-reset">이 날짜 목록 지우기</button>
         </div>
         <div class="new-inbound-actions">
           <button id="btnNewInboundDisplay" type="button" class="btn-primary">진열</button>
@@ -2166,6 +2193,7 @@ async function init() {
   document.querySelector('#btnInbound').addEventListener('click', ()=>{ openInbound().catch(err=>alert('입고창 오류: '+(err.message||err))); });
   document.querySelector('#btnOutbound').addEventListener('click', ()=> openOutbound().catch(err=>alert(err.message||err)));
   document.querySelector('#btnMove').addEventListener('click', ()=> openMove().catch(err=>alert(err.message||err)));
+  syncMapActions();
 
   /* === [추가] 하단 고정 버튼 생성 및 동작 === */
   ensureFooterActions();

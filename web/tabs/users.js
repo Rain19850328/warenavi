@@ -152,6 +152,12 @@
     } else if (isMe && !state.bootstrap && user.role === 'admin' && role !== 'admin') {
       const ok = await UI.confirm(`내 권한을 ${roleTo(role)} 낮출까요? 낮추면 이 화면을 더 이상 열 수 없습니다.`);
       if (!ok) return;
+    } else if (!state.bootstrap && !isMe) {
+      // 다른 사람 권한은 바로 적용된다 → 스크롤하다 잘못 누른 것을 막기 위해 한 번 묻는다.
+      const from = user.role_assigned ? roleLabel(user.role) : '미지정';
+      const help = (ROLES.find(r => r.id === role) || {}).help || '';
+      const ok = await UI.confirm(`${who} 계정의 권한을 바꿀까요?\n${from} → ${roleLabel(role)}\n바꾸면 볼 수 있는 화면: ${help}`);
+      if (!ok) return;
     }
 
     await UI.busy(button, async () => {

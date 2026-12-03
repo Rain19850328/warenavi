@@ -312,6 +312,10 @@ dialog.ui-confirm .ui-confirm__actions button{ min-height: 44px; font-size: 15px
 #view-newinbound .new-inbound-toolbar .new-inbound-query{ flex: 1 1 160px; }
 #view-newinbound .new-inbound-table-wrap{ padding: 0; overflow-x: auto; }
 #view-newinbound #tblNewInbound tbody tr{ cursor: pointer; }
+/* 목록 전체 삭제는 불러오기 옆이 아니라 표 아래 오른쪽에 따로 둔다(잘못 누르기 방지). */
+#view-newinbound .new-inbound-reset-row{ display: flex; justify-content: flex-end; margin-top: 8px; }
+#view-newinbound .new-inbound-reset{ min-height: 40px; font-size: 13px; color: #b91c1c; border-color: transparent; background: transparent; }
+#view-newinbound .new-inbound-reset:disabled{ color: #64748b; }
 #view-newinbound .new-inbound-actions{
   bottom: var(--footer-h, 56px);
   gap: 8px; margin-top: 8px; padding: 10px 0;
