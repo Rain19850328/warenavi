@@ -1,12 +1,12 @@
 // tabs/packreq.js — 포장 변경 요청 탭 (MOPS #112 B, 약속서 판 1)
 // 송장 하나 = 요청 하나: 송장 스캔 → 그 송장의 구성(상품·수량·지금 값) 표시 → 박스·운반 고르기 → 사진 1~5장 → 요청.
 // 요청은 MOPS 요청함에서 대표가 승인해야 포장 매칭 기록에 반영된다(바로 바뀌지 않음).
-// READY 가 false 인 동안은 서버를 부르지 않는다(탭도 메뉴에 나오지 않음, shell.js 의 hidden).
+// READY 가 false 이면 서버를 부르지 않는다(연결 전 잠금 스위치). 운영은 true.
 (function () {
   'use strict';
 
   // TODO(약속서): Edge Function(lookup·사진·요청·내 요청) 배포가 끝나면 true 로 바꿀 것.
-  const READY = false;
+  const READY = true;
   // 화면 시험에서만 켜는 스위치(window.__PACKREQ_READY = true). 운영에서는 아무도 켜지 않는다.
   const ready = () => READY || window.__PACKREQ_READY === true;
   const notReady = () => new Error('준비 중');
