@@ -40,6 +40,11 @@ const ROUTE_MIN_ROLE: Record<string, Role> = {
   "GET /action_logs": "manager",
   "GET /users": "admin",
   "POST /users/role": "admin",
+  // 포장 변경 요청(약속서 판 1): 로그인한 직원이면 누구나
+  "GET /packing_requests/lookup": "staff",
+  "POST /packing_requests/photo": "staff",
+  "POST /packing_requests": "staff",
+  "GET /packing_requests/mine": "staff",
 };
 const USERS_PER_PAGE = 200;
 const USERS_MAX_PAGES = 10;
@@ -554,6 +559,76 @@ async function normalizeNewInboundRows(rows: unknown[]): Promise<ParsedInboundIt
 
   return parsed;
 }
+
+// ---- 포장 변경 요청(packing_requests): MOPS 약속서 판 1 (contract_112B_packing_requests.md 3~5절) ----
+// 직원이 송장을 찍어 구성을 보고, 사진 1~5장과 원하는 박스·운반을 요청하면 MOPS 대표가 승인한다.
+// 사진은 비공개 버킷 packing-requests 에 이 함수(service_role)만 올린다. 경로 규칙은 약속서 3절 정규식 그대로.
+// 함수 오류(P0001 한글 문구)는 callRpc 가 {detail: 문구} 로 그대로 내려준다.
+// (아래 PACKREQ_ 로 시작하는 값과 packreq* 함수는 시험이 이 구간을 그대로 잘라 쓴다 — 표시 줄을 지우지 말 것)
+// <packreq-helpers>
+const PACKREQ_BUCKET = "packing-requests";
+const PACKREQ_MAX_BYTES = 5 * 1024 * 1024; // 버킷 한도: 한 장 5 MB
+const PACKREQ_MAX_PHOTOS = 5;
+const PACKREQ_MINE_LIMIT = 30;
+const PACKREQ_EXT: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+const PACKREQ_PATH_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9]{8}\/[0-9a-f-]{32,36}\.(jpg|jpeg|png|webp)$/;
+
+// 한국 시각 날짜(YYYYMMDD). 한국은 서머타임이 없어 +9시간으로 충분하다.
+function packreqSeoulDate(now: Date = new Date()): string {
+  return new Date(now.getTime() + 9 * 3600 * 1000).toISOString().slice(0, 10).replace(/-/g, "");
+}
+
+// <요청자 uuid>/<YYYYMMDD>/<32자리 소문자 16진수>.<확장자>
+function packreqPhotoPath(userId: string, ext: string, now: Date = new Date(), id: string = crypto.randomUUID()): string {
+  return `${userId}/${packreqSeoulDate(now)}/${id.replace(/-/g, "").toLowerCase()}.${ext}`;
+}
+
+// 사진 확인: 형식(JPEG·PNG·WebP) + 실제 파일 머리 글자 + 크기(0 < 바이트 ≤ 5 MB).
+function packreqDecodePhoto(mediaTypeRaw: unknown, base64Raw: unknown): { bytes: Uint8Array; mediaType: string; ext: string } {
+  const mediaType = String(mediaTypeRaw ?? "").trim().toLowerCase();
+  const ext = PACKREQ_EXT[mediaType];
+  if (!ext) throw new Error("지원하지 않는 사진 형식입니다. (JPEG, PNG, WebP)");
+  const b64 = String(base64Raw ?? "").replace(/^data:[^,]*,/, "").replace(/\s+/g, "");
+  if (!b64 || !/^[A-Za-z0-9+/]+={0,2}$/.test(b64) || b64.length % 4 === 1) {
+    throw new Error("사진 데이터가 올바르지 않습니다.");
+  }
+  // 풀기 전에 글자 수로 먼저 거른다(base64 4글자 = 3바이트).
+  if (Math.floor((b64.length * 3) / 4) - (b64.match(/=+$/)?.[0].length ?? 0) > PACKREQ_MAX_BYTES) {
+    throw new Error("사진이 너무 큽니다(한 장 5MB까지). 다시 찍어 주세요.");
+  }
+  let bin: string;
+  try {
+    bin = atob(b64);
+  } catch (_) {
+    throw new Error("사진 데이터가 올바르지 않습니다.");
+  }
+  if (bin.length === 0) throw new Error("사진 데이터가 올바르지 않습니다.");
+  if (bin.length > PACKREQ_MAX_BYTES) throw new Error("사진이 너무 큽니다(한 장 5MB까지). 다시 찍어 주세요.");
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const head = (n: number) => Array.from(bytes.subarray(0, n));
+  const isJpeg = bytes.length >= 3 && head(3).join() === "255,216,255";
+  const isPng = bytes.length >= 8 && head(8).join() === "137,80,78,71,13,10,26,10";
+  const isWebp = bytes.length >= 12 && bin.slice(0, 4) === "RIFF" && bin.slice(8, 12) === "WEBP";
+  const ok = mediaType === "image/jpeg" ? isJpeg : mediaType === "image/png" ? isPng : isWebp;
+  if (!ok) throw new Error("사진 파일이 알린 형식과 다릅니다. 다시 찍어 주세요.");
+  return { bytes, mediaType, ext };
+}
+
+// 요청에 붙일 사진 경로: 1~5개, 모두 '내 계정 폴더' 안의 규칙에 맞는 경로여야 한다(남의 사진 붙이기 방지).
+function packreqCheckPhotoPaths(value: unknown, userId: string): string[] {
+  if (!Array.isArray(value) || value.length < 1 || value.length > PACKREQ_MAX_PHOTOS) {
+    throw new Error("사진을 1~5장 올려 주세요.");
+  }
+  const prefix = `${userId}/`;
+  return value.map((raw) => {
+    if (typeof raw !== "string" || !raw) throw new Error("사진 경로가 올바르지 않습니다.");
+    if (!raw.startsWith(prefix)) throw new Error(`내가 올린 사진만 붙일 수 있습니다: ${raw}`);
+    if (!PACKREQ_PATH_RE.test(raw)) throw new Error(`사진 경로가 규칙과 다릅니다: ${raw}`);
+    return raw;
+  });
+}
+// </packreq-helpers>
 
 async function getAuthContext(req: Request): Promise<AuthContext> {
   const header = req.headers.get("authorization") || "";
@@ -1153,6 +1228,59 @@ Deno.serve(async (req) => {
           p_actor_user_id: auth.userId,
           p_actor_email: auth.email,
           p_actor_name: auth.name,
+        }),
+      );
+    }
+
+    // ---- 포장 변경 요청(약속서 판 1): 송장 조회 → 사진 올리기 → 요청 넣기, 내 요청 목록 ----
+    if (req.method === "GET" && path === "/packing_requests/lookup") {
+      return json(
+        req,
+        await callRpc("packing_request_lookup", {
+          p_invoice_no: (url.searchParams.get("invoice") || "").trim(),
+        }),
+      );
+    }
+
+    if (req.method === "POST" && path === "/packing_requests/photo") {
+      const payload = await readBody(req);
+      const photo = packreqDecodePhoto(payload.media_type, payload.image_base64);
+      const photoPath = packreqPhotoPath(auth.userId, photo.ext);
+      const { error } = await supabase.storage.from(PACKREQ_BUCKET).upload(photoPath, photo.bytes, {
+        contentType: photo.mediaType,
+        upsert: false,
+      });
+      if (error) {
+        console.error("packing_requests/photo: upload failed", error.message);
+        throw new Error("사진을 올리지 못했습니다. 잠시 뒤 다시 시도해 주세요.");
+      }
+      return json(req, { path: photoPath });
+    }
+
+    if (req.method === "POST" && path === "/packing_requests") {
+      const payload = await readBody(req);
+      const photoPaths = packreqCheckPhotoPaths(payload.photo_paths, auth.userId);
+      return json(
+        req,
+        await callRpc("packing_request_create", {
+          p_invoice_no: String(payload.invoice_no ?? "").trim(),
+          p_boxtype: String(payload.boxtype ?? "").trim(),
+          p_carrier_type: String(payload.carrier_type ?? "").trim(),
+          p_photo_paths: photoPaths,
+          p_note: String(payload.note ?? "").trim(),
+          p_actor_user_id: auth.userId,
+          p_actor_email: auth.email,
+          p_actor_name: auth.name,
+        }),
+      );
+    }
+
+    if (req.method === "GET" && path === "/packing_requests/mine") {
+      return json(
+        req,
+        await callRpc("packing_request_mine", {
+          p_actor_user_id: auth.userId,
+          p_limit: PACKREQ_MINE_LIMIT,
         }),
       );
     }
