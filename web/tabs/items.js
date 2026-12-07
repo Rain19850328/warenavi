@@ -6,8 +6,6 @@
   const DEBOUNCE_MS = 250;
   const SIZE_KEYS = ['w', 'l', 'h'];
   const SIZE_LABELS = { w: '가로(W)', l: '세로(L)', h: '높이(H)' };
-  // 서버 규칙과 같은 값: 포장타입에 따라 운반상자가 정해진다.
-  const FORCED_CARRIER = { '이형': '별도', 'N.P': '' };
 
   const REQUESTS = {
     stock: {
@@ -622,6 +620,7 @@ body:has(#view-items:not([hidden]) .ti-edit-btns) .toast-host{ bottom: calc(var(
         <div class="ti-actions">
           ${canManage() ? '<button type="button" class="btn-primary" data-act="edit">수정</button>' : ''}
           ${requestButtonHtml('display', item)}
+          ${Shell.can('packreq') ? '<button type="button" class="btn-ghost" data-act="packreq">포장 변경 요청</button>' : ''}
           ${isAdmin() ? requestButtonHtml('stock', item).replace('class="btn-ghost', 'class="btn-ghost is-wide') : ''}
         </div>
         ${state.noteFor ? noteFormHtml(state.noteFor, item) : ''}
@@ -649,22 +648,10 @@ body:has(#view-items:not([hidden]) .ti-edit-btns) .toast-host{ bottom: calc(var(
     const pk = item.packaging || {};
     const packed = hasPackaging(item);
     const curStatus = item.stock_status || '';
-    const curBox = packed ? (pk.boxtype || '') : '';
-    const curCarrier = packed ? (pk.carrier_type || '') : '';
 
     const statuses = (opts.stock_statuses || []).slice();
     if (!statuses.includes(curStatus)) statuses.unshift(curStatus);   // '' 또는 목록에 없는 현재값
 
-    // 포장타입: 지금 값이 없을 때만 '미지정', 목록에 없는 현재값(예: 합포)은 현재값으로만 둔다.
-    const boxtypes = (opts.boxtypes || []).filter(v => v !== '');
-    if (curBox === '') boxtypes.unshift('');
-    else if (!boxtypes.includes(curBox)) boxtypes.unshift(curBox);
-
-    const carriers = (opts.carrier_types || ['']).slice();
-    if (!carriers.includes('')) carriers.unshift('');
-    if (!carriers.includes(curCarrier)) carriers.push(curCarrier);
-    // 이미 규칙대로 들어가 있을 때만 처음부터 잠근다(어긋난 기존 값을 몰래 바꾸지 않는다).
-    const lockCarrier = Object.prototype.hasOwnProperty.call(FORCED_CARRIER, curBox) && FORCED_CARRIER[curBox] === curCarrier;
 
     return `
       <form class="ti-card" data-form="edit" novalidate>
@@ -705,13 +692,10 @@ body:has(#view-items:not([hidden]) .ti-edit-btns) .toast-host{ bottom: calc(var(
             <p class="ti-hint">판매등급은 MOPS에서 변경합니다</p>
           </div>
           <div class="field">
-            <label for="tiBoxtype">단품 포장타입</label>
-            <select id="tiBoxtype" name="boxtype">${optionsHtml(boxtypes, curBox, v => v || '미지정')}</select>
-          </div>
-          <div class="field">
-            <label for="tiCarrier">단품 운반상자 타입</label>
-            <select id="tiCarrier" name="carrier_type"${lockCarrier ? ' disabled' : ''}>${optionsHtml(carriers, curCarrier, carrierLabel)}</select>
-            <p class="ti-hint" data-hint="carrier"${lockCarrier ? '' : ' hidden'}>포장타입에 따라 자동으로 정해집니다.</p>
+            <span>단품 포장타입 · 운반상자</span>
+            <div class="ti-readonly" data-role="packaging">${packed && pk.boxtype ? esc(pk.boxtype) : '미지정'} · ${packed ? esc(carrierLabel(pk.carrier_type)) : '미지정'}</div>
+            <p class="ti-hint">포장타입·운반상자는 [포장 변경 요청]으로 MOPS 승인을 받아 바꿉니다</p>
+            ${Shell.can('packreq') ? '<button type="button" class="btn-ghost" data-act="packreq">포장 변경 요청</button>' : ''}
           </div>
         </div>
         <div class="ti-edit-btns">
@@ -719,22 +703,6 @@ body:has(#view-items:not([hidden]) .ti-edit-btns) .toast-host{ bottom: calc(var(
           <button type="submit" class="btn-primary" data-act="save">저장</button>
         </div>
       </form>`;
-  }
-
-  // 포장타입을 바꿨을 때 운반상자를 서버 규칙대로 맞춘다.
-  function applyCarrierRule(form) {
-    const box = form.elements.boxtype.value;
-    const carrier = form.elements.carrier_type;
-    const hint = form.querySelector('[data-hint="carrier"]');
-    const forced = Object.prototype.hasOwnProperty.call(FORCED_CARRIER, box);
-    if (forced) {
-      if (!carrier.disabled) carrier.dataset.prev = carrier.value;
-      carrier.value = FORCED_CARRIER[box];
-    } else if (carrier.disabled && carrier.dataset.prev !== undefined) {
-      carrier.value = carrier.dataset.prev;
-    }
-    carrier.disabled = forced;
-    if (hint) hint.hidden = !forced;
   }
 
   function parseSize(text) {
@@ -754,8 +722,6 @@ body:has(#view-items:not([hidden]) .ti-edit-btns) .toast-host{ bottom: calc(var(
     const el = form.elements;
     const patch = {};
     const errors = {};
-    const pk = item.packaging || {};
-    const packed = hasPackaging(item);
 
     const name = el.name.value.trim();
     if (!name) errors.name = '상품명을 입력하세요.';
@@ -793,12 +759,6 @@ body:has(#view-items:not([hidden]) .ti-edit-btns) .toast-host{ bottom: calc(var(
 
     const status = el.stock_status.value;
     if (status !== (item.stock_status || '')) patch.stock_status = status;
-
-    const box = el.boxtype.value;
-    if (box !== (packed ? (pk.boxtype || '') : '')) patch.boxtype = box;
-
-    const carrier = el.carrier_type.value;
-    if (carrier !== (packed ? (pk.carrier_type || '') : '')) patch.carrier_type = carrier;
 
     return { patch, errors };
   }
@@ -1067,6 +1027,15 @@ body:has(#view-items:not([hidden]) .ti-edit-btns) .toast-host{ bottom: calc(var(
     if (state.list === null && !state.listLoading && q) runSearch(q);
   }
 
+  // 포장타입·운반상자는 바로 고치지 않고 [포장 변경 요청] 화면에서 MOPS 승인을 받는다.
+  async function openPackReq() {
+    const code = state.code;
+    if (!code) return;
+    if (isEditDirty() && !(await UI.confirm('수정 중인 내용이 있습니다. 저장하지 않고 이동할까요?'))) return;
+    if (state.mode === 'edit') { state.mode = 'view'; renderDetail(); }
+    Shell.show('packreq', { code });
+  }
+
   /* ---------- events ---------- */
   function onClick(ev) {
     const actEl = ev.target.closest('[data-act]');
@@ -1084,6 +1053,7 @@ body:has(#view-items:not([hidden]) .ti-edit-btns) .toast-host{ bottom: calc(var(
       else if (act === 'rack-in') openRackForm({ kind: 'in', rack: '' });
       else if (act === 'rack-cancel') { state.rackForm = null; renderDetail(); }
       else if (act === 'logs') { if (state.code) Shell.show('logs', { q: state.code }); }
+      else if (act === 'packreq') openPackReq();
       else if (act === 'scan') scanPhoto(actEl);
       else if (act === 'scan-pick') applyScan((state.scan || [])[Number(actEl.dataset.idx)]);
       else if (act === 'scan-close') clearScan();
@@ -1140,11 +1110,6 @@ body:has(#view-items:not([hidden]) .ti-edit-btns) .toast-host{ bottom: calc(var(
     if (ev.target.id === 'tiRackZone') {
       const form = ev.target.closest('form');
       if (form) { syncRackForm(form); form.elements.rack.focus(); }
-      return;
-    }
-    if (ev.target.name === 'boxtype') {
-      const form = ev.target.closest('form[data-form="edit"]');
-      if (form) applyCarrierRule(form);
     }
   }
 

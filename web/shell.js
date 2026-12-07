@@ -16,6 +16,8 @@
     { id: 'map', label: '창고지도', min: 'manager' },
     { id: 'logs', label: '작업기록', min: 'manager' },
     { id: 'users', label: '권한설정', min: 'admin' },
+    // hidden = 메뉴(탭바)에만 안 나온다. 화면 자체·권한 검사·Shell.show 는 그대로.
+    { id: 'packreq', label: '포장변경요청', min: 'staff' },
   ];
   const VIEW_IDS = TABS.map(t => t.id);
   const DEFAULT_ID = 'items';   // 주소에 화면 지정이 없을 때 여는 첫 화면(모든 권한이 볼 수 있어야 한다)
@@ -144,7 +146,7 @@
   function buildBar() {
     const bar = state.barEl;
     if (!bar) return;
-    bar.innerHTML = TABS.filter(tab => can(tab.id)).map(tab => `
+    bar.innerHTML = TABS.filter(tab => !tab.hidden && can(tab.id)).map(tab => `
       <button type="button" class="tabbar__tab" data-tab="${tab.id}">
         <span class="tabbar__label">${tab.label}</span>
         <span class="tabbar__badge" hidden></span>

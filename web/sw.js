@@ -1,5 +1,5 @@
 // PWA service worker — anti-stale (v2025090925)
-const CACHE_NAME = 'pwa-cache-v2026032601';
+const CACHE_NAME = 'pwa-cache-v2026120401';
 
 self.addEventListener('install', (e) => {
   self.skipWaiting();
