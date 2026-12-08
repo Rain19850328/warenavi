@@ -8,6 +8,8 @@
   const TABS = [
     { id: 'items', label: '상품검색', min: 'staff' },
     { id: 'irregular', label: '이형포장', min: 'staff' },
+    // 직원 탭(상품검색·이형포장) 바로 뒤에 둔다. 맨 끝이면 탭이 많은 매니저·관리자는 끝까지 밀어야 보인다.
+    { id: 'packreq', label: '포장변경요청', min: 'staff' },
     { id: 'display', label: '진열보충', min: 'manager' },
     { id: 'stockcheck', label: '재고실사', min: 'manager' },
     { id: 'review', label: '실사반영', min: 'admin' },
@@ -16,8 +18,7 @@
     { id: 'map', label: '창고지도', min: 'manager' },
     { id: 'logs', label: '작업기록', min: 'manager' },
     { id: 'users', label: '권한설정', min: 'admin' },
-    // hidden = 메뉴(탭바)에만 안 나온다. 화면 자체·권한 검사·Shell.show 는 그대로.
-    { id: 'packreq', label: '포장변경요청', min: 'staff' },
+    // hidden: true 를 붙이면 메뉴(탭바)에만 안 나온다. 화면 자체·권한 검사·Shell.show 는 그대로.
   ];
   const VIEW_IDS = TABS.map(t => t.id);
   const DEFAULT_ID = 'items';   // 주소에 화면 지정이 없을 때 여는 첫 화면(모든 권한이 볼 수 있어야 한다)
