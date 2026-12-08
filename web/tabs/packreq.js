@@ -392,30 +392,85 @@
     renderMine();
   }
 
-  // 송장 라벨 사진에서 숫자 10~15자리를 찾는다(코드 후보가 있으면 그것을 먼저).
-  function invoiceFromScan(res) {
-    const texts = [];
-    for (const c of (Array.isArray(res && res.candidates) ? res.candidates : [])) if (c && c.text) texts.push(c.text);
-    for (const t of (Array.isArray(res && res.raw) ? res.raw : [])) if (t) texts.push(t);
-    let best = '';
-    for (const t of texts) {
-      for (const m of String(t).match(/\d[\d\s-]{8,}\d/g) || []) {
+  // 글자 묶음들에서 송장번호(숫자 10~15자리)를 고른다.
+  // 0으로 시작하는 번호는 전화번호(010·0507·02…)라서 뺀다. 라벨에 여러 번 찍힌 번호(송장번호는 보통 2번)를 먼저,
+  // 같으면 먼저 나온 것을 고른다.
+  function pickInvoice(texts) {
+    const seen = new Map();   // 번호 → {count, order}
+    for (const t of texts || []) {
+      for (const m of String(t ?? '').match(/\d[\d\s-]{8,}\d/g) || []) {
         const d = m.replace(/[\s-]/g, '');
-        if (d.length >= 10 && d.length <= 15 && d.length > best.length) best = d;
+        if (d.length < 10 || d.length > 15 || d.startsWith('0')) continue;
+        const hit = seen.get(d);
+        if (hit) hit.count++;
+        else seen.set(d, { count: 1, order: seen.size });
       }
+    }
+    let best = '';
+    let top = null;
+    for (const [d, v] of seen) {
+      if (!top || v.count > top.count || (v.count === top.count && v.order < top.order)) { best = d; top = v; }
     }
     return best;
   }
 
+  const BARCODE_FORMATS = ['code_128', 'code_39', 'code_93', 'itf', 'codabar', 'ean_13'];
+
+  // 폰 브라우저에 든 바코드 읽기(BarcodeDetector)로 라벨의 바코드를 읽는다. 서버·AI를 안 거친다.
+  // 지원하지 않는 폰(아이폰 사파리 등)이거나 못 읽으면 '' — 그때는 글자 읽기로 넘어간다.
+  async function barcodeInvoice(file) {
+    const Detector = window.BarcodeDetector;
+    if (typeof Detector !== 'function') return '';
+    let image = null;
+    try {
+      let formats = BARCODE_FORMATS;
+      if (typeof Detector.getSupportedFormats === 'function') {
+        const supported = await Detector.getSupportedFormats();
+        formats = BARCODE_FORMATS.filter(f => supported.includes(f));
+        if (!formats.length) return '';
+      }
+      image = typeof createImageBitmap === 'function'
+        ? await createImageBitmap(file, { imageOrientation: 'from-image' }).catch(() => createImageBitmap(file))
+        : file;
+      const found = await new Detector({ formats }).detect(image);
+      return pickInvoice((found || []).map(b => b && b.rawValue));
+    } catch (_) {
+      return '';
+    } finally {
+      if (image && typeof image.close === 'function') image.close();
+    }
+  }
+
+  // 바코드를 못 읽었을 때만: 사진을 서버 글자 읽기에 한 번 보낸다(상품 코드 읽기와 같은 길, 돌려 읽기는 안 함).
+  async function textInvoice(file) {
+    const image = await window.Scan.shrink(file);
+    const res = await UI.api.post('/scan_code', { image_base64: image.image_base64, media_type: image.media_type });
+    const texts = [];
+    for (const c of (Array.isArray(res && res.candidates) ? res.candidates : [])) if (c && c.text) texts.push(c.text);
+    for (const t of (Array.isArray(res && res.raw) ? res.raw : [])) if (t) texts.push(t);
+    return pickInvoice(texts);
+  }
+
   async function scanInvoice(button) {
     if (!window.Scan) { UI.toast('사진 읽기를 불러오지 못했습니다. 새로고침해 주세요.', 'error'); return; }
-    const res = await window.Scan.recognize(button);
-    if (!res) return;
-    const inv = invoiceFromScan(res);
-    if (!inv) { UI.toast('송장번호를 찾지 못했습니다. 번호가 잘 보이게 다시 찍거나 직접 넣어 주세요', 'error'); return; }
+    const file = await window.Scan.pick();
+    if (!file) return;
+    const inv = await UI.busy(button, async () => {
+      try {
+        return (await barcodeInvoice(file)) || (await textInvoice(file));
+      } catch (err) {
+        if (!err || err.code !== 'AUTH_REQUIRED') UI.toast((err && err.message) || '사진을 읽지 못했습니다.', 'error');
+        return null;
+      }
+    });
+    if (inv === null || inv === undefined) return;
+    if (!inv) { UI.toast('송장번호를 찾지 못했습니다. 바코드가 잘 보이게 다시 찍거나 직접 넣어 주세요', 'error'); return; }
     $('#prInvoice').value = inv;
     lookup($('[data-act="lookup"]'));
   }
+
+  // 화면 시험용(번호 고르기 규칙만 밖에서 확인한다)
+  window.__PACKREQ_PICK = pickInvoice;
 
   function addPhotos(files) {
     const list = Array.from(files || []).filter(f => f && (!f.type || f.type.startsWith('image/')));
