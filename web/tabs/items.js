@@ -620,7 +620,7 @@ body:has(#view-items:not([hidden]) .ti-edit-btns) .toast-host{ bottom: calc(var(
         <div class="ti-actions">
           ${canManage() ? '<button type="button" class="btn-primary" data-act="edit">수정</button>' : ''}
           ${requestButtonHtml('display', item)}
-          ${Shell.can('packreq') ? '<button type="button" class="btn-ghost" data-act="packreq">포장 변경 요청</button>' : ''}
+          ${Shell.can('packreq') ? '<button type="button" class="btn-ghost" data-act="packreq">단품 포장 변경 요청</button>' : ''}
           ${isAdmin() ? requestButtonHtml('stock', item).replace('class="btn-ghost', 'class="btn-ghost is-wide') : ''}
         </div>
         ${state.noteFor ? noteFormHtml(state.noteFor, item) : ''}
@@ -694,8 +694,8 @@ body:has(#view-items:not([hidden]) .ti-edit-btns) .toast-host{ bottom: calc(var(
           <div class="field">
             <span>단품 포장타입 · 운반상자</span>
             <div class="ti-readonly" data-role="packaging">${packed && pk.boxtype ? esc(pk.boxtype) : '미지정'} · ${packed ? esc(carrierLabel(pk.carrier_type)) : '미지정'}</div>
-            <p class="ti-hint">포장타입·운반상자는 [포장 변경 요청]으로 MOPS 승인을 받아 바꿉니다</p>
-            ${Shell.can('packreq') ? '<button type="button" class="btn-ghost" data-act="packreq">포장 변경 요청</button>' : ''}
+            <p class="ti-hint">이 상품 1개만 담을 때의 포장입니다. [단품 포장 변경 요청]으로 MOPS 승인을 받아 바꿉니다</p>
+            ${Shell.can('packreq') ? '<button type="button" class="btn-ghost" data-act="packreq">단품 포장 변경 요청</button>' : ''}
           </div>
         </div>
         <div class="ti-edit-btns">
@@ -1033,7 +1033,10 @@ body:has(#view-items:not([hidden]) .ti-edit-btns) .toast-host{ bottom: calc(var(
     if (!code) return;
     if (isEditDirty() && !(await UI.confirm('수정 중인 내용이 있습니다. 저장하지 않고 이동할까요?'))) return;
     if (state.mode === 'edit') { state.mode = 'view'; renderDetail(); }
-    Shell.show('packreq', { code });
+    const it = state.item || {};
+    const discontinued = it.item_status === '단종' || it.stock_status === '단종';
+    // 주소창에 남는 값이라 짧게: 단종이면 dis=1 만 더한다(상품 이름은 조회 결과에서 쓴다).
+    Shell.show('packreq', discontinued ? { code, dis: '1' } : { code });
   }
 
   /* ---------- events ---------- */

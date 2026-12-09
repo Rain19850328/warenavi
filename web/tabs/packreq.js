@@ -1,5 +1,6 @@
 // tabs/packreq.js — 포장 변경 요청 탭 (MOPS #112 B, 약속서 판 1)
 // 송장 하나 = 요청 하나: 송장 스캔 → 그 송장의 구성(상품·수량·지금 값) 표시 → 박스·운반 고르기 → 사진 0~5장(선택) → 요청.
+// 단품 요청(약속서 판 4): [상품검색]에서 들어오면 송장 없이 그 상품 1개(구성 SKU:1)로 같은 흐름.
 // 요청은 MOPS 요청함에서 대표가 승인해야 포장 매칭 기록에 반영된다(바로 바뀌지 않음).
 // READY 가 false 이면 서버를 부르지 않는다(연결 전 잠금 스위치). 운영은 true.
 (function () {
@@ -29,6 +30,15 @@
       return UI.api.post('/packing_requests', req);
     },
     // TODO(약속서): MOPS 약속서의 함수·경로 이름으로 바꿀 것 — packing_request_mine 를 부르는 GET /packing_requests/mine
+    // 단품(약속서 판 4 4-5·4-6): 상품코드로 조회·요청. 구성은 SKU:1.
+    async lookupSingle(sku) {
+      if (!ready()) throw notReady();
+      return UI.api.get('/packing_requests/lookup_single', { sku });
+    },
+    async submitSingle(req) {
+      if (!ready()) throw notReady();
+      return UI.api.post('/packing_requests/single', req);
+    },
     async mine() {
       if (!ready()) throw notReady();
       return UI.api.get('/packing_requests/mine');
@@ -42,6 +52,8 @@
     const arr = v => (Array.isArray(v) ? v : []);
     const fr = r.family_rule;
     return {
+      kind: r.kind === 'single' ? 'single' : 'invoice',
+      sku: String(r.sku ?? ''),
       invoice_no: String(r.invoice_no ?? ''),
       bundle_no: String(r.bundle_no ?? ''),
       box_k: Number(r.box_k) || 0,
@@ -53,7 +65,7 @@
         ? { id: fr.id, name: String(fr.name ?? ''), boxtype: String(fr.boxtype ?? ''), carrier: String(fr.carrier ?? '') }
         : null,
       pending: arr(r.pending).map(p => ({
-        id: p.id, want_boxtype: String(p.want_boxtype ?? ''), want_carrier: String(p.want_carrier ?? ''),
+        id: p.id, kind: p.kind === 'single' ? 'single' : 'invoice', want_boxtype: String(p.want_boxtype ?? ''), want_carrier: String(p.want_carrier ?? ''),
         requested_by_name: String(p.requested_by_name ?? ''), created_at: p.created_at || '',
       })),
       notes: arr(r.notes).map(String).filter(Boolean),
@@ -69,7 +81,9 @@
 
   const state = {
     root: null,
-    code: '',            // 상품검색에서 넘어온 상품 코드(그 상품이 든 송장을 찍게 안내)
+    code: '',            // 상품검색에서 넘어온 상품 코드
+    discontinued: false, // 단종 상품이면 경고만(요청은 막지 않음)
+    kind: 'invoice',     // 'invoice' 송장으로 주문 구성 요청 | 'single' 단품(상품 1개) 요청
     phase: 'idle',       // 'idle' | 'loading' | 'ready' | 'error'
     error: '',
     comp: null,          // mapLookup 결과
@@ -136,6 +150,10 @@
 .tab-packreq .pr-send{ width: 100%; margin-top: 10px; min-height: 44px; }
 .tab-packreq .pr-mine{ margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
 .tab-packreq .pr-mine li{ padding: 8px 10px; border: 1px solid #e2e8f0; border-radius: 10px; font-size: 13px; min-width: 0; overflow-wrap: anywhere; }
+.tab-packreq .pr-single{ margin: 0; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.tab-packreq .pr-switch{ margin-top: 8px; max-width: 100%; white-space: normal; height: auto; text-align: left; line-height: 1.4; padding-top: 6px; padding-bottom: 6px; }
+.tab-packreq .pr-warn{ margin: 8px 0 0; padding: 8px 10px; border-radius: 10px; background: #fee2e2; color: #991b1b; font-size: 13px; }
+.tab-packreq .pr-irr{ margin: 8px 0 0; font-size: 13px; color: #92400e; }
 .tab-packreq .pr-mine .pr-reason{ display: block; margin-top: 2px; color: #64748b; }
 `;
 
@@ -143,9 +161,10 @@
   function guideHtml() {
     return `
       <div class="pr-guide" role="note">
-        <b>상품군 규칙 안내</b>
+        <b>알아 두세요</b>
         <ul>
           <li>상품군 규칙이 걸린 구성은 승인돼도 규칙이 먼저 적용됩니다</li>
+          <li>상품검색에서 온 요청은 <b>그 상품 1개만</b> 담을 때의 포장(단품)입니다. 여러 상품·여러 개가 든 주문은 송장으로 요청하세요</li>
           <li>이미 출력한 송장에는 반영되지 않습니다</li>
           <li>승인 뒤 반영까지 최대 10분</li>
         </ul>
@@ -166,14 +185,16 @@
         — 승인돼도 이 규칙이 먼저 적용되어 판정이 안 바뀔 수 있습니다.</div>` : '';
     const pending = c.pending.length ? `
       <div class="pr-box pr-pending" data-role="pending">이미 대기 중인 요청
-        <ul>${c.pending.map(p => `<li>${esc(p.requested_by_name || '누군가')} · ${esc(p.want_boxtype || '-')} · ${esc(carrierLabel(p.want_carrier))}${
+        <ul>${c.pending.map(p => `<li>${c.kind === 'single' && p.kind === 'invoice' ? '(송장 요청) ' : ''}${esc(p.requested_by_name || '누군가')} · ${esc(p.want_boxtype || '-')} · ${esc(carrierLabel(p.want_carrier))}${
           p.created_at ? ` · ${esc(fmtTime(p.created_at))}` : ''}</li>`).join('')}</ul></div>` : '';
     const notes = c.notes.length ? `
       <div class="pr-box pr-notes" data-role="notes"><ul>${c.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul></div>` : '';
     return `
       <section class="pr-step" data-step="comp">
-        <h3>2. 송장 구성</h3>
-        <p class="pr-meta">송장 ${esc(c.invoice_no)}${c.bundle_no ? ` · 묶음 ${esc(c.bundle_no)}` : ''}${esc(box)}</p>
+        <h3>2. ${c.kind === 'single' ? '단품 구성' : '송장 구성'}</h3>
+        <p class="pr-meta">${c.kind === 'single'
+          ? `단품 · 상품 ${esc(c.sku)} 1개 (송장 없음)`
+          : `송장 ${esc(c.invoice_no)}${c.bundle_no ? ` · 묶음 ${esc(c.bundle_no)}` : ''}${esc(box)}`}</p>
         <ul class="pr-items">${c.items.map(i => `
           <li${state.code && i.sku === state.code ? ' class="is-mine"' : ''}><span class="pr-sku">${esc(i.sku)}</span><span class="pr-name">${esc(i.name)}</span><span class="pr-qty">${esc(UI.num(i.qty))}개</span></li>`).join('')}
         </ul>
@@ -206,6 +227,7 @@
             <p class="pr-hint" data-hint="carrier"${locked ? '' : ' hidden'}>포장타입에 따라 자동으로 정해집니다.</p>
           </div>
         </div>
+        <p class="pr-irr" data-hint="irregular"${state.box === '이형' ? '' : ' hidden'}>승인되면 이 구성은 앞으로도 이형으로 나옵니다(상품군 규칙이 걸리면 규칙이 먼저).</p>
       </section>
       <section class="pr-step" data-step="photo">
         <h3>4. 사진 (선택 · 최대 ${MAX_PHOTOS}장)</h3>
@@ -243,7 +265,7 @@
         const items = Array.isArray(m.items) ? m.items.map(i => `${i.sku}×${i.qty}`).join(', ') : '';
         const reason = (st === 'rejected' || st === 'stale') && m.decided_reason ? `<span class="pr-reason">사유: ${esc(m.decided_reason)}</span>` : '';
         return `<li data-id="${esc(m.id)}">${UI.chip(STATUS_LABEL[st] || st || '-', STATUS_TONE[st] || 'muted')}
-          송장 ${esc(m.invoice_no || '')} · ${esc(m.want_boxtype || '-')} · ${esc(carrierLabel(m.want_carrier || ''))}
+          ${m.kind === 'single' ? `단품 ${esc(Array.isArray(m.items) && m.items[0] ? (m.items[0].name || m.items[0].sku || '') : '')}` : `송장 ${esc(m.invoice_no || '')}`} · ${esc(m.want_boxtype || '-')} · ${esc(carrierLabel(m.want_carrier || ''))}
           <span class="pr-reason">${esc(items)}${m.created_at ? ` · ${esc(fmtTime(m.created_at))}` : ''}</span>${reason}</li>`;
       }).join('')}</ul>`;
     }
@@ -254,17 +276,38 @@
     const body = $('.pr-body');
     if (!body) return;
     let html = '';
-    if (state.phase === 'loading') html = '<p class="empty">송장을 조회하는 중…</p>';
+    if (state.phase === 'loading') html = `<p class="empty">${state.kind === 'single' ? '상품을' : '송장을'} 조회하는 중…</p>`;
     else if (state.phase === 'error') html = `<p class="empty" data-role="error">${esc(state.error)}</p>`;
     else if (state.phase === 'ready' && state.comp) html = compHtml(state.comp) + formHtml();
     body.innerHTML = html;
-    const from = $('[data-role="from"]');
-    if (from) {
-      from.hidden = !state.code;
-      from.textContent = state.code ? `상품 ${state.code}이(가) 든 송장을 찍거나 입력해 주세요.` : '';
-    }
+    renderStep1();
     renderPhotos();
     renderMine();
+  }
+
+  // 1단계: 송장 요청이면 송장 입력, 단품 요청이면 상품 안내 + [송장으로 요청하기]
+  function renderStep1() {
+    const single = state.kind === 'single';
+    const c = state.comp;
+    const codeName = single && c && c.items[0] ? c.items[0].name : '';
+    const inv = $('[data-role="inv-box"]');
+    const one = $('[data-role="single-box"]');
+    const title = $('[data-role="step1-title"]');
+    if (title) title.textContent = single ? '1. 단품 (이 상품 1개)' : '1. 송장';
+    if (inv) inv.hidden = single;
+    if (one) {
+      one.hidden = !single;
+      one.innerHTML = single ? `
+        <p class="pr-single">상품 <b>${esc(state.code)}</b>${codeName ? ` ${esc(codeName)}` : ''} — <b>1개만</b> 담을 때의 포장을 바꿉니다.</p>
+        ${state.discontinued ? '<p class="pr-warn" data-role="discontinued">단종 상품입니다. 그래도 요청할 수 있습니다.</p>' : ''}
+        <button type="button" class="btn-ghost btn-sm pr-switch" data-act="to-invoice">여러 개·다른 상품과 함께 든 주문이면 송장으로 요청하기</button>` : '';
+    }
+    const from = $('[data-role="from"]');
+    if (from) {
+      const show = !single && !!state.code;
+      from.hidden = !show;
+      from.textContent = show ? `상품 ${state.code}이(가) 든 송장을 찍거나 입력해 주세요.` : '';
+    }
   }
 
   function renderPhotos() {
@@ -322,6 +365,8 @@
     }
     if (sel) { sel.value = state.carrier; sel.disabled = forced; }
     if (hint) hint.hidden = !forced;
+    const irr = $('[data-hint="irregular"]');
+    if (irr) irr.hidden = state.box !== '이형';
   }
 
   /* ---------- data ---------- */
@@ -377,6 +422,31 @@
       if (state.phase === 'ready') applyCarrierRule();
       syncSend();
     });
+  }
+
+  async function lookupSingle() {
+    const sku = state.code;
+    if (!sku) return;
+    const seq = ++state.seq;
+    state.phase = 'loading';
+    resetForm(null);
+    render();
+    try {
+      const [raw] = await Promise.all([PackReqApi.lookupSingle(sku), loadOptions()]);
+      if (seq !== state.seq) return;
+      const comp = mapLookup(raw);
+      comp.kind = 'single';
+      if (!comp.sku) comp.sku = sku;
+      resetForm(comp);
+      state.phase = 'ready';
+    } catch (err) {
+      if (seq !== state.seq) return;
+      state.phase = 'error';
+      state.error = (err && err.message) || '상품을 조회하지 못했습니다.';
+    }
+    render();
+    if (state.phase === 'ready') applyCarrierRule();
+    syncSend();
   }
 
   async function loadMine() {
@@ -482,7 +552,9 @@
   async function send(button) {
     if (blockReason() || !ready()) { syncSend(); return; }
     const c = state.comp;
+    const single = c.kind === 'single';
     const invoice = c.invoice_no;
+    const sku = c.sku || state.code;
     const res = await UI.busy(button, async () => {
       const paths = [];
       for (const p of state.photos) {
@@ -491,18 +563,20 @@
         if (!up || !up.path) throw new Error('사진을 올리지 못했습니다.');
         paths.push(up.path);
       }
-      return PackReqApi.submit({
-        invoice_no: invoice,
+      const body = {
         boxtype: state.box,
         carrier_type: effectiveCarrier(state.box, state.carrier),
         photo_paths: paths,
         note: state.note.trim(),
-      });
+      };
+      return single ? PackReqApi.submitSingle({ sku, ...body }) : PackReqApi.submit({ invoice_no: invoice, ...body });
     });
     if (res === undefined) { syncSend(); return; }   // 오류는 UI.busy 가 토스트로 알림
     const hadPhotos = state.photos.length > 0;
     if (res && res.duplicate) {
-      UI.toast(hadPhotos ? '같은 요청이 이미 대기 중입니다 — 이번 사진은 붙지 않았습니다' : '같은 요청이 이미 대기 중입니다', 'info');
+      // 단품 요청이 같은 상품 1개짜리 송장 요청과 합쳐지면 kind 가 invoice 로 온다(id·kind 가 null 일 수도 있음 — 글만 고른다).
+      const head = single && res.kind === 'invoice' ? '같은 상품의 송장 요청이 이미 대기 중입니다' : '같은 요청이 이미 대기 중입니다';
+      UI.toast(hadPhotos ? `${head} — 이번 사진은 붙지 않았습니다` : head, 'info');
     } else {
       UI.toast('요청을 보냈습니다. MOPS 승인 뒤 반영됩니다', 'ok');
     }
@@ -512,6 +586,7 @@
     if (input) input.value = '';
     render();
     loadMine();
+    if (single) lookupSingle();   // 대기 요청이 보이게 다시 조회
   }
 
   /* ---------- events ---------- */
@@ -521,6 +596,15 @@
     const act = el.dataset.act;
     if (act === 'lookup') lookup(el);
     else if (act === 'scan') scanInvoice(el);
+    else if (act === 'to-invoice') {
+      state.kind = 'invoice';
+      state.seq++;
+      state.phase = 'idle';
+      resetForm(null);
+      render();
+      const input = $('#prInvoice');
+      if (input) input.focus();
+    }
     else if (act === 'photo-add') { const inp = $('[data-role="photo-input"]'); if (inp) { inp.value = ''; inp.click(); } }
     else if (act === 'photo-del') {
       const p = state.photos.splice(Number(el.dataset.idx), 1)[0];
@@ -562,8 +646,9 @@
       <div class="view-body">
         ${guideHtml()}
         <section class="pr-step" data-step="invoice">
-          <h3>1. 송장</h3>
-          <div class="pr-inv">
+          <h3 data-role="step1-title">1. 송장</h3>
+          <div class="pr-single-box" data-role="single-box" hidden></div>
+          <div class="pr-inv" data-role="inv-box">
             <input id="prInvoice" type="text" inputmode="numeric" enterkeyhint="search" autocomplete="off" placeholder="송장번호 (숫자 10~15자리)" aria-label="송장번호" />
             <button type="button" class="btn-sm" data-act="scan" title="사진으로 읽기" aria-label="사진으로 읽기">📷 사진으로 읽기</button>
             <button type="button" class="btn-primary" data-act="lookup">조회</button>
@@ -582,11 +667,22 @@
 
   function onShow(params) {
     const p = params || {};
-    state.code = p.code ? String(p.code) : '';
-    render();
+    const code = p.code ? String(p.code) : '';
+    const fresh = code !== state.code || (code && state.kind !== 'single');
+    state.code = code;
+    state.discontinued = String(p.dis ?? '') === '1';
+    // 상품검색에서 왔으면 단품 요청, 탭을 바로 열었으면 송장 요청
+    if (code) {
+      state.kind = 'single';
+      if (fresh || state.phase !== 'ready') { lookupSingle(); }
+      else render();
+    } else {
+      if (state.kind === 'single') { state.kind = 'invoice'; state.phase = 'idle'; resetForm(null); }
+      render();
+    }
     if (state.mine === null || state.mineError) loadMine();
     const input = $('#prInvoice');
-    if (input && state.phase !== 'ready') input.focus();
+    if (input && state.kind === 'invoice' && state.phase !== 'ready') input.focus();
   }
 
   function onHide() {

@@ -45,6 +45,9 @@ const ROUTE_MIN_ROLE: Record<string, Role> = {
   "POST /packing_requests/photo": "staff",
   "POST /packing_requests": "staff",
   "GET /packing_requests/mine": "staff",
+  // 단품 요청(약속서 판 4): 송장 없이 상품 하나(SKU:1)
+  "GET /packing_requests/lookup_single": "staff",
+  "POST /packing_requests/single": "staff",
 };
 const USERS_PER_PAGE = 200;
 const USERS_MAX_PAGES = 10;
@@ -1294,6 +1297,36 @@ Deno.serve(async (req) => {
       });
       // 같은 대기 요청이 이미 있으면(duplicate) 이번 사진은 어디에도 붙지 않는다 → 버킷에서 지운다(약속서 판 3 ④).
       // 다른 요청이 같은 경로를 쓰고 있으면 지우지 않는다. 지우기는 덤이라 실패해도 요청 결과는 그대로 돌려준다.
+      if (created && (created as Record<string, unknown>).duplicate === true && photoPaths.length) {
+        await packreqDiscardPhotos(photoPaths);
+      }
+      return json(req, created);
+    }
+
+    // ---- 단품 요청(약속서 판 4 4-5·4-6): 상품코드 → 구성 SKU:1. 사진·duplicate 처리는 송장 요청과 같다 ----
+    if (req.method === "GET" && path === "/packing_requests/lookup_single") {
+      return json(
+        req,
+        await callRpc("packing_request_lookup_single", {
+          p_sku: (url.searchParams.get("sku") || "").trim(),
+        }),
+      );
+    }
+
+    if (req.method === "POST" && path === "/packing_requests/single") {
+      const payload = await readBody(req);
+      const photoPaths = packreqCheckPhotoPaths(payload.photo_paths, auth.userId);
+      // 키 8개를 모두 보낸다(사진 없음 = 빈 배열).
+      const created = await callRpc("packing_request_create_single", {
+        p_sku: String(payload.sku ?? "").trim(),
+        p_boxtype: String(payload.boxtype ?? "").trim(),
+        p_carrier_type: String(payload.carrier_type ?? "").trim(),
+        p_photo_paths: photoPaths,
+        p_note: String(payload.note ?? "").trim(),
+        p_actor_user_id: auth.userId,
+        p_actor_email: auth.email,
+        p_actor_name: auth.name,
+      });
       if (created && (created as Record<string, unknown>).duplicate === true && photoPaths.length) {
         await packreqDiscardPhotos(photoPaths);
       }
