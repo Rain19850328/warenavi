@@ -1,5 +1,5 @@
 // tabs/packreq.js — 포장 변경 요청 탭 (MOPS #112 B, 약속서 판 1)
-// 송장 하나 = 요청 하나: 송장 스캔 → 그 송장의 구성(상품·수량·지금 값) 표시 → 박스·운반 고르기 → 사진 1~5장 → 요청.
+// 송장 하나 = 요청 하나: 송장 스캔 → 그 송장의 구성(상품·수량·지금 값) 표시 → 박스·운반 고르기 → 사진 0~5장(선택) → 요청.
 // 요청은 MOPS 요청함에서 대표가 승인해야 포장 매칭 기록에 반영된다(바로 바뀌지 않음).
 // READY 가 false 이면 서버를 부르지 않는다(연결 전 잠금 스위치). 운영은 true.
 (function () {
@@ -208,7 +208,7 @@
         </div>
       </section>
       <section class="pr-step" data-step="photo">
-        <h3>4. 사진 (1~${MAX_PHOTOS}장)</h3>
+        <h3>4. 사진 (선택 · 최대 ${MAX_PHOTOS}장)</h3>
         <div class="pr-photos" data-role="photos"></div>
         <input type="file" accept="image/*" capture="environment" multiple hidden data-role="photo-input" />
         <button type="button" class="btn-ghost" data-act="photo-add">📷 사진 추가</button>
@@ -289,7 +289,6 @@
     const c = state.comp;
     if (!c) return '송장을 먼저 조회하세요';
     if (!state.box) return '포장타입을 선택하세요';
-    if (!state.photos.length) return '사진을 1장 이상 찍어 주세요';
     if (state.photos.length > MAX_PHOTOS) return `사진은 ${MAX_PHOTOS}장까지입니다`;
     if (state.note.length > MAX_NOTE) return `메모는 ${MAX_NOTE}자까지입니다`;
     if (c.current.length === 1) {
@@ -501,7 +500,12 @@
       });
     });
     if (res === undefined) { syncSend(); return; }   // 오류는 UI.busy 가 토스트로 알림
-    UI.toast(res && res.duplicate ? '같은 요청이 이미 대기 중입니다' : '요청을 보냈습니다. MOPS 승인 뒤 반영됩니다', res && res.duplicate ? 'info' : 'ok');
+    const hadPhotos = state.photos.length > 0;
+    if (res && res.duplicate) {
+      UI.toast(hadPhotos ? '같은 요청이 이미 대기 중입니다 — 이번 사진은 붙지 않았습니다' : '같은 요청이 이미 대기 중입니다', 'info');
+    } else {
+      UI.toast('요청을 보냈습니다. MOPS 승인 뒤 반영됩니다', 'ok');
+    }
     state.phase = 'idle';
     resetForm(null);
     const input = $('#prInvoice');

@@ -616,10 +616,11 @@ function packreqDecodePhoto(mediaTypeRaw: unknown, base64Raw: unknown): { bytes:
 }
 
 // 요청에 붙일 사진 경로: 1~5개, 모두 '내 계정 폴더' 안의 규칙에 맞는 경로여야 한다(남의 사진 붙이기 방지).
+// 사진은 선택(0~5장). 없으면 빈 목록으로 보낸다.
 function packreqCheckPhotoPaths(value: unknown, userId: string): string[] {
-  if (!Array.isArray(value) || value.length < 1 || value.length > PACKREQ_MAX_PHOTOS) {
-    throw new Error("사진을 1~5장 올려 주세요.");
-  }
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) throw new Error("사진 목록이 올바르지 않습니다.");
+  if (value.length > PACKREQ_MAX_PHOTOS) throw new Error("사진은 5장까지 올릴 수 있습니다.");
   const prefix = `${userId}/`;
   return value.map((raw) => {
     if (typeof raw !== "string" || !raw) throw new Error("사진 경로가 올바르지 않습니다.");
@@ -627,6 +628,26 @@ function packreqCheckPhotoPaths(value: unknown, userId: string): string[] {
     if (!PACKREQ_PATH_RE.test(raw)) throw new Error(`사진 경로가 규칙과 다릅니다: ${raw}`);
     return raw;
   });
+}
+// 어디에도 붙지 않은 사진을 버킷에서 지운다(덤 — 실패해도 던지지 않는다).
+// paths 는 packreqCheckPhotoPaths 를 거친 "이 사람이 올린 경로"뿐. 다른 요청이 같은 경로를 쓰면(조회 실패 포함) 지우지 않는다.
+// supabase(service_role) 는 아래에서 선언되지만 이 함수는 요청 처리 중에만 불리므로 그때는 준비돼 있다.
+async function packreqDiscardPhotos(paths: string[]): Promise<void> {
+  try {
+    const { data, error } = await supabase
+      .from("packing_change_requests")
+      .select("id")
+      .overlaps("photo_paths", paths)
+      .limit(1);
+    if (error || !Array.isArray(data) || data.length) {
+      if (error) console.error("packing_requests: discard check failed", error.message);
+      return;
+    }
+    const { error: removeError } = await supabase.storage.from(PACKREQ_BUCKET).remove(paths);
+    if (removeError) console.error("packing_requests: discard failed", removeError.message);
+  } catch (err) {
+    console.error("packing_requests: discard failed", err instanceof Error ? err.message : String(err));
+  }
 }
 // </packreq-helpers>
 
@@ -1260,19 +1281,23 @@ Deno.serve(async (req) => {
     if (req.method === "POST" && path === "/packing_requests") {
       const payload = await readBody(req);
       const photoPaths = packreqCheckPhotoPaths(payload.photo_paths, auth.userId);
-      return json(
-        req,
-        await callRpc("packing_request_create", {
-          p_invoice_no: String(payload.invoice_no ?? "").trim(),
-          p_boxtype: String(payload.boxtype ?? "").trim(),
-          p_carrier_type: String(payload.carrier_type ?? "").trim(),
-          p_photo_paths: photoPaths,
-          p_note: String(payload.note ?? "").trim(),
-          p_actor_user_id: auth.userId,
-          p_actor_email: auth.email,
-          p_actor_name: auth.name,
-        }),
-      );
+      // p_photo_paths 키는 사진이 없어도 꼭 보낸다(빈 배열). 키를 빼면 PostgREST 가 함수를 못 찾는다(PGRST202).
+      const created = await callRpc("packing_request_create", {
+        p_invoice_no: String(payload.invoice_no ?? "").trim(),
+        p_boxtype: String(payload.boxtype ?? "").trim(),
+        p_carrier_type: String(payload.carrier_type ?? "").trim(),
+        p_photo_paths: photoPaths,
+        p_note: String(payload.note ?? "").trim(),
+        p_actor_user_id: auth.userId,
+        p_actor_email: auth.email,
+        p_actor_name: auth.name,
+      });
+      // 같은 대기 요청이 이미 있으면(duplicate) 이번 사진은 어디에도 붙지 않는다 → 버킷에서 지운다(약속서 판 3 ④).
+      // 다른 요청이 같은 경로를 쓰고 있으면 지우지 않는다. 지우기는 덤이라 실패해도 요청 결과는 그대로 돌려준다.
+      if (created && (created as Record<string, unknown>).duplicate === true && photoPaths.length) {
+        await packreqDiscardPhotos(photoPaths);
+      }
+      return json(req, created);
     }
 
     if (req.method === "GET" && path === "/packing_requests/mine") {
