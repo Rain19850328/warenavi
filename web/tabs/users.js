@@ -43,10 +43,12 @@
 .tab-users .us-role > button{ min-width: 58px; }
 .tab-users .us-role > button.is-active[data-value="manager"]{ background: #d97706; }
 .tab-users .us-role > button.is-active[data-value="admin"]{ background: #dc2626; }
+.tab-users .us-del{ margin-top: 6px; display: block; margin-left: auto; color: #b91c1c; border-color: #fecaca; background: #fff; }
 @media (max-width: 520px){
   .tab-users .us-side{ flex: 1 0 100%; }
   .tab-users .us-role{ display: flex; width: 100%; }
   .tab-users .us-role > button{ flex: 1 1 0; }
+  .tab-users .us-del{ width: 100%; }
 }`;
     document.head.append(style);
   }
@@ -77,6 +79,7 @@
           <div class="seg us-role" role="group" aria-label="권한">
             ${ROLES.map(r => `<button type="button" data-act="role" data-value="${r.id}"${u.role === r.id ? ' class="is-active" aria-pressed="true"' : ' aria-pressed="false"'}>${esc(r.label)}</button>`).join('')}
           </div>
+          ${isMe ? '' : '<button type="button" class="btn-sm us-del" data-act="delete">계정 삭제</button>'}
         </div>
       </li>`;
   }
@@ -171,12 +174,33 @@
     });
   }
 
+  // 계정 삭제: 로그인 계정 자체를 지운다(MOPS 로그인도 같은 계정). 되돌릴 수 없어 두 번 묻는다.
+  async function deleteUser(button, userId) {
+    const user = state.users.find(u => u.id === userId);
+    if (!user || user.id === state.me) return;
+    const who = user.name || user.email;
+    const ok = await UI.confirm(`${who} 계정을 삭제할까요?\n${user.email}\n\n창고네비와 MOPS 둘 다 로그인할 수 없게 되고, 되돌릴 수 없습니다.\n(지난 작업 기록에 남은 이름은 그대로 남습니다.)`);
+    if (!ok) return;
+    const again = await UI.confirm(`정말 ${who} 계정을 삭제합니다. 계속할까요?`);
+    if (!again) return;
+    await UI.busy(button, async () => {
+      await UI.api.post('/users/delete', { user_id: user.id });
+      UI.toast(`${who} 계정을 삭제했습니다`, 'ok');
+      if (Shell.current() === 'users') await load();
+    });
+  }
+
   function onClick(ev) {
     const btn = ev.target.closest('[data-act]');
     if (!btn || !state.root.contains(btn)) return;
     const act = btn.dataset.act;
     if (act === 'reload') { load(); return; }
     if (act === 'make-me-admin') { setRole(btn, state.me, 'admin'); return; }
+    if (act === 'delete') {
+      const row = btn.closest('.us-row');
+      if (row) deleteUser(btn, row.dataset.id);
+      return;
+    }
     if (act === 'role') {
       const row = btn.closest('.us-row');
       if (row) setRole(btn, row.dataset.id, btn.dataset.value);

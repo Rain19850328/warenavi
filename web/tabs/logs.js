@@ -145,6 +145,8 @@
     soldout_remove: () => ['품절처리', 'muted', 'soldout', '품절처리에서 제거'],
     user_role_change: d => ['권한설정', 'warn', '',
       joinParts([text(d.target_name) || text(d.target_email), `권한: ${roleLabel(d.old)} → ${roleLabel(d.new)}`])],
+    user_delete: d => ['계정 삭제', 'danger', '',
+      joinParts([text(d.target_name) || text(d.target_email), d.target_email && d.target_name ? text(d.target_email) : '', d.old ? `권한: ${roleLabel(d.old)}` : ''])],
   };
 
   function describeMovement(log, d) {

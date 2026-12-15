@@ -40,6 +40,7 @@ const ROUTE_MIN_ROLE: Record<string, Role> = {
   "GET /action_logs": "manager",
   "GET /users": "admin",
   "POST /users/role": "admin",
+  "POST /users/delete": "admin",
   // 포장 변경 요청(약속서 판 1): 로그인한 직원이면 누구나
   "GET /packing_requests/lookup": "staff",
   "POST /packing_requests/photo": "staff",
@@ -730,6 +731,31 @@ Deno.serve(async (req) => {
           p_actor_name: auth.name,
         }),
       );
+    }
+
+    // 권한설정 [계정 삭제]: 확인·권한 줄 삭제·기록(DB 함수) → 로그인 계정 삭제(auth).
+    // 계정은 MOPS 로그인과 같으므로 지우면 MOPS 에도 못 들어간다.
+    if (req.method === "POST" && path === "/users/delete") {
+      const body = await readBody(req);
+      const userId = getUuidParam(body.user_id, "계정") as string;
+      if (userId === auth.userId) throw new Error("내 계정은 지울 수 없습니다.");
+      const { data, error } = await supabase.auth.admin.getUserById(userId);
+      if (error || !data?.user) throw new Error("계정을 찾을 수 없습니다. 이미 지워졌을 수 있습니다.");
+      const email = data.user.email || "";
+      const name = userDisplayName(data.user);
+      await callRpc("warehouse_delete_user_role", {
+        p_user_id: userId,
+        p_email: email,
+        p_display_name: name,
+        p_actor_user_id: auth.userId,
+        p_actor_email: auth.email,
+        p_actor_name: auth.name,
+      });
+      const removed = await supabase.auth.admin.deleteUser(userId);
+      if (removed.error) {
+        throw new Error("로그인 계정을 지우지 못했습니다. 권한은 직원으로 내려갔습니다. 잠시 뒤 다시 시도해 주세요.");
+      }
+      return json(req, { ok: true, user_id: userId, email, name });
     }
 
     if (req.method === "GET" && path === "/") {
